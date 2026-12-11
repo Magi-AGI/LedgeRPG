@@ -8,10 +8,15 @@ namespace Magi.LedgeRPG
 {
     /// Single-entry-point MonoBehaviour for the paper-mirror scene.
     /// Drop onto a GameObject in LedgeRPGMain.unity (Main Camera + Directional
-    /// Light expected alongside) and press Play: the bootstrap builds the hex
-    /// grid, agent, and HUD at runtime, positions the main camera, and routes
-    /// keyboard input through IRpgActionSubmitter. Mouse-wheel zoom snaps the
-    /// camera between three scales exposed by ScaledWorld.
+    /// Light expected alongside) and press Play. The bootstrap builds the hex grid,
+    /// agent and HUD at runtime, and positions the main camera. Mouse-wheel zoom
+    /// snaps the camera between the three scales ScaledWorld exposes.
+    ///
+    /// Input (round 4): the mouse is the primary control (UnitMouseController:
+    /// select the unit, click a neighbouring hex to move, click the unit to eat or
+    /// rest). The keyboard keys still work as a fallback. Both produce existing
+    /// RPGActionKind values, and both go through the one TryApply ->
+    /// IRpgActionSubmitter.Submit path, so every cost is the paper rules' own.
     public sealed class LedgeRPGBootstrap : MonoBehaviour
     {
         [Header("Seeding (mirrors paper-server defaults)")]
@@ -30,6 +35,15 @@ namespace Magi.LedgeRPG
         private AgentView _agent;
         private HudView _hud;
         private ScaleZoomController _zoom;
+        private UnitMouseController _mouse;
+        private int _hudMouseVersion = -1;
+
+        /// Observation-only seam (used by LedgeRPGSelfTest). Returns a deep copy
+        /// of the live episode, or null before Start() has built it. Because it is
+        /// a clone, nothing can advance the episode through this accessor. The only
+        /// ways to act are still input -> KeyboardInputHandler / UnitMouseController
+        /// -> TryApply -> IRpgActionSubmitter.Submit.
+        public World SnapshotWorld() => _submitter?.World.Clone();
 
         private void Start()
         {
@@ -57,6 +71,11 @@ namespace Magi.LedgeRPG
             zGo.transform.SetParent(transform, worldPositionStays: false);
             _zoom = zGo.AddComponent<ScaleZoomController>();
             _zoom.OnScaleChanged += OnScaleChanged;
+
+            var mGo = new GameObject("MouseController");
+            mGo.transform.SetParent(transform, worldPositionStays: false);
+            _mouse = mGo.AddComponent<UnitMouseController>();
+            _mouse.TileSize = TileSize;
         }
 
         private void NewRun()
@@ -67,8 +86,10 @@ namespace Magi.LedgeRPG
             _renderer.Build(world);
             _renderer.MarkVisited(world.AgentPos);
             _agent.SetPosition(world.AgentPos);
-            _hud.Refresh(_scaled, _zoom.Current);
             ConfigureZoom();
+            _mouse.Configure(Camera.main, _renderer, _agent);
+            _mouse.ResetForNewRun(world);
+            RefreshHud();
         }
 
         private void ConfigureZoom()
@@ -83,25 +104,33 @@ namespace Magi.LedgeRPG
 
         private void OnScaleChanged(ScaleLevel level)
         {
-            if (_scaled != null) _hud.Refresh(_scaled, level);
+            if (_scaled != null) RefreshHud();
+        }
+
+        private void RefreshHud()
+        {
+            _hud.Refresh(_scaled, _zoom.Current, _mouse);
+            _hudMouseVersion = _mouse.Version;
         }
 
         private void Update()
         {
             if (_submitter == null) return;
+            var world = _submitter.World;
 
-            if (!_submitter.World.Done)
+            if (!world.Done)
             {
-                var action = KeyboardInputHandler.ReadActionThisFrame();
+                var action = KeyboardInputHandler.ReadActionThisFrame()
+                             ?? _mouse.ReadActionThisFrame(world);
                 if (action.HasValue) TryApply(action.Value);
-                return;
             }
-
-            if (KeyboardInputHandler.ResetPressedThisFrame())
+            else if (KeyboardInputHandler.ResetPressedThisFrame())
             {
                 Seed++;
                 NewRun();
             }
+
+            if (_mouse.Version != _hudMouseVersion) RefreshHud();
         }
 
         private void TryApply(RPGActionKind action)
@@ -115,11 +144,12 @@ namespace Magi.LedgeRPG
                     if (d is TileDiscoveredDelta td) _renderer.MarkVisited(td.At);
                 _renderer.Refresh(world);
                 _agent.SetPosition(world.AgentPos);
-                _hud.Refresh(_scaled, _zoom.Current);
+                _mouse.AfterApply(world);
+                RefreshHud();
             }
             catch (InvalidActionException)
             {
-                // Unknown enum or post-terminal — surface nothing, the HUD already reports state.
+                // Unknown enum or post-terminal: surface nothing, because the HUD already reports state.
             }
         }
     }

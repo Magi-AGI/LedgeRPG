@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.Lattice</RootNamespace>
+    <AssemblyName>LedgeRPG.Lattice</AssemblyName>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      Spike project (2026-04-18 onward). Extends the architectural claim
+      proven by LedgeRPG.Scaled (one persistent world at scale 0, N
+      projected views) into 3D — the eventual substrate for Gods-Game's
+      10-scale ladder. Uses the truncated-octahedron (tocta) / body-
+      centered-cubic lattice: closest-to-spherical space-filling
+      polyhedron with 14 face-neighbors per cell.
+
+      Explicitly NOT production code. Parallel spike to LedgeRPG.Scaled
+      rather than a replacement; paper-mirror parity stays 2D via
+      LedgeRPG.Core + LedgeRPG.Scaled. May be consolidated, rewritten,
+      or promoted once the design settles.
+    -->
+    <UnityPluginsPath>$(MSBuildThisFileDirectory)..\LedgeRPG\Assets\Plugins\LedgeRPG\</UnityPluginsPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LedgeRPG.Lattice.Tests" />
+  </ItemGroup>
+
+  <!--
+    Mirror Core's CopyToUnityPlugins pattern. Shipping to Unity is deferred
+    until Phase 2 (volumetric rendering + hex-slice mode); the target is
+    wired now so Phase 2 only needs to add the MonoBehaviours, not plumb
+    build output.
+  -->
+  <Target Name="CopyToUnityPlugins" AfterTargets="Build" Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <ItemGroup>
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).dll" />
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).pdb" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+    </ItemGroup>
+    <MakeDir Directories="$(UnityPluginsPath)" />
+    <Copy SourceFiles="@(_UnityPluginFiles)"
+          DestinationFolder="$(UnityPluginsPath)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

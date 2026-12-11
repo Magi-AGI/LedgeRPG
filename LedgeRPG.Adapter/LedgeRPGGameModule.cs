@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using LedgeRPG.Core.World;
+using MagiGameServer.Contracts.Core;
 using MagiGameServer.Contracts.Rules;
 
 namespace LedgeRPG.Adapter
@@ -45,6 +46,16 @@ namespace LedgeRPG.Adapter
 
             return new RPGState(world);
         }
+
+        // IGameModule.SetSeatPresence was added to MagiGameServer.Contracts in
+        // LedgeBoardGame dde61ff (2026-04-20, JIP presence / seat claim / reattach),
+        // after this module was written, so the Adapter stopped compiling against
+        // the sibling repo. LedgeRPG V0 is single-seat and RPGState has no presence
+        // concept; the contract says that when "this game doesn't model presence"
+        // the module returns the input reference and the host skips the revision
+        // bump and broadcast. Revisit together with the V1 seat widening above.
+        // (Track B round 1 conformance fix — the owner to accept or revert.)
+        public object SetSeatPresence(object state, SeatId seat, bool isConnected) => state;
 
         private static int ReadInt(GameConfig config, string key, int defaultValue, int minValue)
         {

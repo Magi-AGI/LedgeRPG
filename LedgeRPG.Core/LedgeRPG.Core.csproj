@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.Core</RootNamespace>
+    <AssemblyName>LedgeRPG.Core</AssemblyName>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      Pure rules port of the Python paper server (server/ledgerpg/*).
+      netstandard2.1 so this assembly is loadable by both the future
+      MagiGameServer host (net8.0+) and the LedgeRPG Unity client (mono,
+      netstandard2.1). No UnityEngine, no Newtonsoft, no external deps —
+      matches MagiGameServer.Contracts conventions.
+
+      This assembly intentionally does NOT reference
+      MagiGameServer.Contracts. The adapter that binds Core to the
+      framework's IRulesAdapter/IGameModule surface lives in the next
+      milestone (M2) in a separate LedgeRPG.Adapter project, so the Core
+      rules stay independently testable and the dependency direction is
+      Adapter → (Core, Contracts) rather than Core → Contracts.
+    -->
+    <UnityPluginsPath>$(MSBuildThisFileDirectory)..\LedgeRPG\Assets\Plugins\LedgeRPG\</UnityPluginsPath>
+  </PropertyGroup>
+
+  <!--
+    Ship Core as a DLL into the Unity client's Plugins folder. The Unity
+    scene scripts reference the compiled assembly rather than the raw
+    .cs files: this keeps the dotnet project authoritative, avoids .meta
+    pollution next to source, and dodges the obj/*.cs auto-generated
+    attribute duplication Unity would otherwise try to compile. The
+    Adapter is intentionally NOT copied — it depends on
+    MagiGameServer.Contracts which isn't yet a Unity package (see
+    depfile.yaml's deferral of com.magi.ledgeboardgame).
+  -->
+  <Target Name="CopyToUnityPlugins" AfterTargets="Build" Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <ItemGroup>
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).dll" />
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).pdb" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+    </ItemGroup>
+    <MakeDir Directories="$(UnityPluginsPath)" />
+    <Copy SourceFiles="@(_UnityPluginFiles)"
+          DestinationFolder="$(UnityPluginsPath)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

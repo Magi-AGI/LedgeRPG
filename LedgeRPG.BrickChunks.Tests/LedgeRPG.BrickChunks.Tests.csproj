@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.BrickChunks.Tests</RootNamespace>
+    <AssemblyName>LedgeRPG.BrickChunks.Tests</AssemblyName>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- One source of truth: the exact file the Unity brick-chunk demo compiles into Magi.LedgeRPG.
+         It is pure C# (no UnityEngine), so these tests run with the Editor closed. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickChunkLayout.cs" Link="BrickChunkLayout.cs" />
+    <!-- Round 7: the cube drawing geometry (gap-free cubes) and the hex overlay grid, also pure C#. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickCubeDrawing.cs" Link="BrickCubeDrawing.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickHexGrid.cs" Link="BrickHexGrid.cs" />
+    <!-- Round 8: the cube terrain in tiers, and walking on it (cells, links, provisional costs, picking). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickTerrain.cs" Link="BrickTerrain.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickWalk.cs" Link="BrickWalk.cs" />
+    <!-- Round 9: the camera's turn and tilt (a view), and the coarse view of the terrain (rough scaling). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickOrbit.cs" Link="BrickOrbit.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickCoarse.cs" Link="BrickCoarse.cs" />
+    <!-- Round 10 (amended): the scales whose cells differ (2x2x2 ownership, hexagons, surfaces) and their blocks. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScales.cs" Link="BrickScales.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleBlocks.cs" Link="BrickScaleBlocks.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleMeshes.cs" Link="BrickScaleMeshes.cs" />
+    <!-- Round 13: the two scale ladders (decimal gameplay scales, binary visual steps) and the overview's procedural ground. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleLadder.cs" Link="BrickScaleLadder.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickOverviewTerrain.cs" Link="BrickOverviewTerrain.cs" />
+    <!-- Round 14: one walkable world (the board inside procedural ground that continues it), the path search, time tiers and orders. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickWorld.cs" Link="BrickWorld.cs" />
+    <!-- Round 15: the view's focus moved by a middle-drag grab, W/A/S/D, F and R (pure C#). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPan.cs" Link="BrickPan.cs" />
+  </ItemGroup>
+
+</Project>
