@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.Adapter</RootNamespace>
+    <AssemblyName>LedgeRPG.Adapter</AssemblyName>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      Binds LedgeRPG.Core to MagiGameServer.Contracts. Dependency direction
+      is Adapter → (Core, Contracts); Core stays framework-ignorant so it
+      remains independently testable and reusable. Lives at the repo root
+      as a sibling of LedgeRPG.Core per the sibling-project convention used
+      by LedgeBoardGame's MagiGameServer.Contracts layout.
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LedgeRPG.Core\LedgeRPG.Core.csproj" />
+    <ProjectReference Include="..\..\LedgeBoardGame\MagiGameServer.Contracts\MagiGameServer.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

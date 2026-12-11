@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.Scaled</RootNamespace>
+    <AssemblyName>LedgeRPG.Scaled</AssemblyName>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      Spike project (2026-04-18 onward). Exploring whether a single
+      persistent world state at scale 0 (Core.World) can project cleanly
+      into N coarser-scale views, and whether actions issued at higher
+      scales can refine into scale-0 action sequences. This is the
+      architectural claim behind the Gods-Game mechanical spine
+      (LedgeTCG + LedgeRPG at 10 scales × multiple modalities).
+
+      Explicitly NOT production code. May be deleted, rewritten, or
+      promoted to Core once the shape settles. Shipped to Unity as a DLL
+      (2026-04-18) so the paper-mirror scene can drive a mouse-wheel
+      zoom demo — still an architectural spike, just with an interactive
+      skin so we can feel the scale transitions before we plan them.
+    -->
+    <UnityPluginsPath>$(MSBuildThisFileDirectory)..\LedgeRPG\Assets\Plugins\LedgeRPG\</UnityPluginsPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LedgeRPG.Core\LedgeRPG.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    Mirror Core's CopyToUnityPlugins pattern. Ship LedgeRPG.Scaled.dll
+    alongside LedgeRPG.Core.dll so Unity scripts can reference scaled
+    projections without dragging the .cs sources (and their .meta
+    churn) into the Unity project.
+  -->
+  <Target Name="CopyToUnityPlugins" AfterTargets="Build" Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <ItemGroup>
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).dll" />
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).pdb" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+    </ItemGroup>
+    <MakeDir Directories="$(UnityPluginsPath)" />
+    <Copy SourceFiles="@(_UnityPluginFiles)"
+          DestinationFolder="$(UnityPluginsPath)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

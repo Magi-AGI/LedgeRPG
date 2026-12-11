@@ -163,3 +163,9 @@ Thumbs.db
 
 # Unity crash-recovery scenes (auto-generated, per-machine)
 **/_Recovery/
+
+# --- Root .NET solution (LedgeRPG.slnx): its own project files are source ---
+# The Unity rules above ignore every *.csproj; they are meant for the project files Unity generates
+# inside LedgeRPG/ (e.g. LedgeRPG/Assembly-CSharp.csproj), which stay ignored. The solution's projects
+# live in the LedgeRPG.<Name>/ folders at the repo root and are hand-written, so they are tracked.
+!/LedgeRPG.*/LedgeRPG.*.csproj

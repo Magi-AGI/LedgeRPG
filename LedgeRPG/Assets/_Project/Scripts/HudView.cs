@@ -6,9 +6,22 @@ using UnityEngine.UI;
 
 namespace Magi.LedgeRPG
 {
+    /// Two screen-space texts: the game state in the top-left ("HudText"), and the
+    /// mouse controls plus the latest hint in the top-right ("HudHelp").
+    /// Round 4 removed the old "Q/W/E/A/S/D move" line. The mouse is the primary
+    /// control now; the movement keys still work as a fallback but aren't advertised.
     public sealed class HudView : MonoBehaviour
     {
+        public const string HelpText =
+            "MOUSE\n" +
+            "Click your unit (blue) to select it.\n" +
+            "Click a highlighted hex next to it to move.\n" +
+            "Click your unit again: eat (on food) or rest.\n" +
+            "Right-click: deselect.    Scroll: zoom.\n" +
+            "Keys: X eat · Space rest · R new map (after game over)";
+
         private Text _text;
+        private Text _help;
 
         private void Awake()
         {
@@ -19,34 +32,41 @@ namespace Magi.LedgeRPG
             canvasGo.AddComponent<CanvasScaler>();
             canvasGo.AddComponent<GraphicRaycaster>();
 
-            var textGo = new GameObject("HudText");
-            textGo.transform.SetParent(canvasGo.transform, worldPositionStays: false);
-            var rt = textGo.AddComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0, 1);
-            rt.anchorMax = new Vector2(0, 1);
-            rt.pivot = new Vector2(0, 1);
-            rt.anchoredPosition = new Vector2(16, -16);
-            rt.sizeDelta = new Vector2(560, 380);
-
-            _text = textGo.AddComponent<Text>();
-            _text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _text.fontSize = 16;
-            _text.color = Color.white;
-            _text.alignment = TextAnchor.UpperLeft;
-            _text.horizontalOverflow = HorizontalWrapMode.Overflow;
-            _text.verticalOverflow = VerticalWrapMode.Overflow;
-
-            var shadow = textGo.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0, 0, 0, 0.8f);
-            shadow.effectDistance = new Vector2(1, -1);
+            _text = MakeText(canvasGo.transform, "HudText", new Vector2(0, 1), new Vector2(16, -16),
+                             new Vector2(560, 380), TextAnchor.UpperLeft, HorizontalWrapMode.Overflow);
+            _help = MakeText(canvasGo.transform, "HudHelp", new Vector2(1, 1), new Vector2(-16, -16),
+                             new Vector2(440, 300), TextAnchor.UpperRight, HorizontalWrapMode.Wrap);
         }
 
-        public void Refresh(ScaledWorld scaled, ScaleLevel level)
+        private static Text MakeText(Transform parent, string name, Vector2 corner, Vector2 offset,
+                                     Vector2 size, TextAnchor alignment, HorizontalWrapMode wrap)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, worldPositionStays: false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = corner;
+            rt.anchorMax = corner;
+            rt.pivot = corner;
+            rt.anchoredPosition = offset;
+            rt.sizeDelta = size;
+
+            var text = go.AddComponent<Text>();
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.fontSize = 16;
+            text.color = Color.white;
+            text.alignment = alignment;
+            text.horizontalOverflow = wrap;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+
+            var shadow = go.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0, 0, 0, 0.8f);
+            shadow.effectDistance = new Vector2(1, -1);
+            return text;
+        }
+
+        public void Refresh(ScaledWorld scaled, ScaleLevel level, UnitMouseController picker)
         {
             var world = scaled.Source;
-            string status = world.Done
-                ? $"TERMINAL: {world.TerminalReason} (success={world.Success}) — press R to reseed"
-                : "Playing";
 
             var sb = new StringBuilder();
             sb.Append("Seed: ").Append(world.Seed).Append('\n');
@@ -55,28 +75,41 @@ namespace Magi.LedgeRPG
             sb.Append("Agent: (").Append(world.AgentPos.Q).Append(", ").Append(world.AgentPos.R).Append(")\n");
             sb.Append("Food: ").Append(world.FoodRemaining).Append('/').Append(world.FoodCount).Append(" remaining\n");
             sb.Append("Visited: ").Append(world.VisitedCount).Append('/').Append(world.TotalPassable).Append('\n');
-            sb.Append('\n');
-            sb.Append("Scale: ").Append(level).Append("  (scroll to change)\n");
             AppendScaleReadout(sb, scaled, level);
-            sb.Append('\n');
-            sb.Append("Controls: Q/W/E/A/S/D move • X examine • Space rest\n");
-            sb.Append("Status: ").Append(status);
-
+            sb.Append("Unit: ").Append(picker != null && picker.Selected ? "selected" : "not selected").Append('\n');
+            sb.Append("Status: ").Append(world.Done
+                ? "GAME OVER - " + Outcome(world) + " Press R for a new map."
+                : "Playing");
             _text.text = sb.ToString();
+
+            string message = picker != null ? picker.Message : "";
+            _help.text = string.IsNullOrEmpty(message) ? HelpText : HelpText + "\n\n" + message;
+        }
+
+        private static string Outcome(World world)
+        {
+            switch (world.TerminalReason)
+            {
+                case TerminalReason.TargetReached: return "all food eaten, you win!";
+                case TerminalReason.EnergyDepleted: return "out of energy.";
+                case TerminalReason.StepLimit: return "out of steps.";
+                default: return world.TerminalReason + ".";
+            }
         }
 
         private static void AppendScaleReadout(StringBuilder sb, ScaledWorld scaled, ScaleLevel level)
         {
+            sb.Append("Scale: ").Append(level);
             switch (level)
             {
                 case ScaleLevel.Scale0:
-                    sb.Append("Tiles: ").Append(scaled.Source.TotalPassable).Append(" passable, ");
+                    sb.Append(" (").Append(scaled.Source.TotalPassable).Append(" open, ");
                     sb.Append(scaled.Source.FoodRemaining).Append(" food, ");
-                    sb.Append(CountObstacles(scaled.Source)).Append(" obstacles\n");
+                    sb.Append(CountObstacles(scaled.Source)).Append(" rocks)\n");
                     break;
                 case ScaleLevel.Scale1:
                     var regions = scaled.GetRegions();
-                    sb.Append("Regions: ").Append(regions.Count).Append(" (size ").Append(scaled.RegionSize).Append(")\n");
+                    sb.Append("  Regions: ").Append(regions.Count).Append(" (size ").Append(scaled.RegionSize).Append(")\n");
                     foreach (var r in regions)
                     {
                         sb.Append("  (").Append(r.Coord.Q).Append(',').Append(r.Coord.R).Append("): ");
@@ -89,7 +122,7 @@ namespace Magi.LedgeRPG
                     break;
                 case ScaleLevel.Scale2:
                     var zones = scaled.GetZones();
-                    sb.Append("Zones: ").Append(zones.Count).Append(" (size ").Append(scaled.ZoneSize).Append(")\n");
+                    sb.Append("  Zones: ").Append(zones.Count).Append(" (size ").Append(scaled.ZoneSize).Append(")\n");
                     foreach (var z in zones)
                     {
                         sb.Append("  (").Append(z.Coord.Q).Append(',').Append(z.Coord.R).Append("): ");
@@ -99,6 +132,9 @@ namespace Magi.LedgeRPG
                         if (z.HasAgent) sb.Append(" [AGENT]");
                         sb.Append('\n');
                     }
+                    break;
+                default:
+                    sb.Append('\n');
                     break;
             }
         }
