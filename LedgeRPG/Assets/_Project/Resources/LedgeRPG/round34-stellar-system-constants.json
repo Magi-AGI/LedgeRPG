@@ -1,0 +1,499 @@
+{
+ "about": "Working values for the Ledge world and its sky, for the Unity handoff of 13 December 2026. Revised 14 December 2026, twice: first for a Sun-Rift circuit of exactly 28 days with the tilt's direction held still; then for a flatter world, on trial. Source: the Astronomical Model card on the Magi Archive. Working assumptions, not settled canon. Keep every number as data.",
+ "revision": "2026-12-14, second: flatter world on trial",
+ "changed_in_the_second_revision": [
+  "world: polar_half_height_km 10,070.7 -> 5,746.4; width_over_height 1.589 -> 2.78; mass_earths 1.816 -> 1.527; surface_area_earths_each_face 2.08 -> 1.74; profile_every_5_percent replaced; inside and builder_discretion added",
+  "ledge_world_profile.csv replaced (same columns, 401 rows); the rim is still 16,000 km from the axis and the faces still meet it at 45 degrees",
+  "ring: mass_earths 9.08 -> 11.89; tube_radius_km 6,508.9 -> 2,917; inner_face_radius_km 19,431 -> 23,023; outer_edge_radius_km 32,449 -> 28,857; rock_density_kg_m3 replaced by density_kg_m3",
+  "cycle_of_light.by_place replaced",
+  "unchanged: the Sun, the Rift, the 28-day circuit, the tilt of 25 degrees, the year, the calendars, the Moon's table"
+ ],
+ "changed_in_the_first_revision_of_2026-12-14": [
+  "sun_rift_orbit.circuit_days: 28.77 -> 28.0, exact, measured against the stars",
+  "sun and rift distance_from_world_km, sun_rift_orbit.radius_km and the positions in units: 8,450,000 -> 8,295,400",
+  "sun: one working Sun in place of ranges; radius_km_working 88,000 -> 87,000; disc_deg_across 1.193 -> 1.201; sunlight 0.77 -> 0.80",
+  "world: the tilt's direction no longer drifts (tilt_direction_drifts_round_in_days is null); spin_period_hours_against_the_stars 23.1918 -> 23.1724",
+  "to_fixed_view: the angle advances by 2 pi day / 28, and the tilt's direction is fixed",
+  "moon: new table for the 28-day circuit; placeholder_rule, near_passes and pushes changed; the crossing pass is still 68,000 km",
+  "unchanged in that first revision: year, calendars. The world's shape and profile, the ring and cycle_of_light.by_place were also unchanged then; the second revision changes them"
+ ],
+ "units": "km, km/s, days of 24 hours, degrees. The turning view has the world at the origin, the Sun at (-8,295,400, 0) and the Rift at (+8,295,400, 0); it turns counter-clockwise, seen from the north, once in circuit_days.",
+ "world": {
+  "shape": "a broad low dome on each face, the two meeting at a sharp rim; a body of revolution about the spin axis; on trial since 14 December 2026 (the 13 December build was a taller lens, 10,071 km at the pole)",
+  "rim_radius_km": 16000.0,
+  "polar_half_height_km": 5746.4,
+  "width_over_height": 2.78,
+  "faces_at_rim_deg_from_equator_plane": 45.0,
+  "mass_earths": 1.527,
+  "mass_kg": 9.117837305285552e+24,
+  "weight_at_pole_g": 0.9,
+  "weight_at_rim_g": 0.0,
+  "surface_area_earths_each_face": 1.74,
+  "day_hours": 24.0,
+  "spin": "prograde, the same way the Sun and the Rift circle (the assistant's reading; the card says only that the world turns once in 24 hours)",
+  "spin_period_hours_measured_from_the_tilt_node": 23.1724,
+  "spin_period_hours_against_the_stars": 23.1724,
+  "tilt_deg_between_equator_and_sun_rift_orbit": 25.0,
+  "tilt_note": "the assistant's working value, not confirmed by the owner: keep it a parameter. On the flatter ground a 25-degree tilt leaves about 5 days in each long day when the Sun does not set at mid-face; about 20 degrees would give a sunrise and a sunset every day from mid-face outward. the owner has not chosen",
+  "tilt_direction_drifts_round_in_days": null,
+  "tilt_drift_sense": "none",
+  "profile_file": "ledge_world_profile.csv",
+  "profile_columns": "r_km from the axis, z_km above the equator plane, outward normal (radial, axial), weight in g; 401 rows, pole to rim; the southern face mirrors it",
+  "profile_every_5_percent": {
+   "columns": [
+    "share_of_way_out",
+    "r_km",
+    "z_km",
+    "weight_g"
+   ],
+   "rows": [
+    [
+     0.0,
+     0,
+     5746,
+     0.9
+    ],
+    [
+     0.05,
+     800,
+     5717,
+     0.894
+    ],
+    [
+     0.1,
+     1600,
+     5629,
+     0.875
+    ],
+    [
+     0.15,
+     2400,
+     5485,
+     0.846
+    ],
+    [
+     0.2,
+     3200,
+     5289,
+     0.808
+    ],
+    [
+     0.25,
+     4000,
+     5047,
+     0.763
+    ],
+    [
+     0.3,
+     4800,
+     4767,
+     0.715
+    ],
+    [
+     0.35,
+     5600,
+     4462,
+     0.667
+    ],
+    [
+     0.4,
+     6400,
+     4142,
+     0.622
+    ],
+    [
+     0.45,
+     7200,
+     3820,
+     0.583
+    ],
+    [
+     0.5,
+     8000,
+     3505,
+     0.549
+    ],
+    [
+     0.55,
+     8800,
+     3203,
+     0.521
+    ],
+    [
+     0.6,
+     9600,
+     2917,
+     0.498
+    ],
+    [
+     0.65,
+     10400,
+     2646,
+     0.478
+    ],
+    [
+     0.7,
+     11200,
+     2386,
+     0.46
+    ],
+    [
+     0.75,
+     12000,
+     2131,
+     0.441
+    ],
+    [
+     0.8,
+     12800,
+     1869,
+     0.417
+    ],
+    [
+     0.85,
+     13600,
+     1582,
+     0.381
+    ],
+    [
+     0.9,
+     14400,
+     1227,
+     0.313
+    ],
+    [
+     0.95,
+     15200,
+     721,
+     0.179
+    ],
+    [
+     1.0,
+     16000,
+     0,
+     0.0
+    ]
+   ]
+  },
+  "tilt_direction": "fixed against the stars: Wryllen holds it still (the owner, 14 December 2026)",
+  "inside": {
+   "core": "a quarter of the mass at the centre (0.38 Earth masses)",
+   "roots": "three quarters of the mass (1.15 Earth masses) in a flat even sheet in the equator plane, out to 14,400 km from the axis",
+   "note": "this is what gives the surface its shape; none of it needs drawing"
+  },
+  "builder_discretion": "the owner gives the builder discretion over the exact curve. What matters: much wider than tall (about 2.8 to 1), clearly flatter than the 13 December build and not egg-shaped, with a distinct edge at the rim. An earlier build's flat oblate spheroid may be reused if it is close; report its proportions."
+ },
+ "ring": {
+  "shape": "torus in the plane of the world's equator",
+  "centre_line_radius_km": 25940.3,
+  "tube_radius_km": 2917,
+  "inner_face_radius_km": 23023,
+  "outer_edge_radius_km": 28857,
+  "mass_earths": 11.89,
+  "density_kg_m3": 16300,
+  "circles_the_world_in_hours": 3.2,
+  "reflects_share_of_sunlight": 0.15,
+  "note": "the tube radius is set so that the Ring's top is level with the ground 60% of the way out, which keeps the long day and the Fortnight equal there; that makes it far denser than rock (the assistant's choice, not confirmed by the owner). As plain rock of 2,500 kg/m3 the same Ring would be a tube 7,447 km in radius. The Ring's look (floating islands and rocks, per Common Iconography) is not modelled"
+ },
+ "sun": {
+  "kind": "red dwarf poor in metals (the assistant's working pick, not confirmed by the owner)",
+  "mass_suns": 0.1161,
+  "mass_kg": 2.3079154002585046e+29,
+  "radius_km": 86962,
+  "radius_km_working": 87000,
+  "surface_K": 3628,
+  "light_output_suns": 0.00246,
+  "distance_from_world_km": 8295400.0,
+  "disc_deg_across": 1.201,
+  "sunlight_at_world_share_of_earths": 0.8,
+  "visible_daylight_share_of_earths_range": [
+   0.22,
+   0.29
+  ]
+ },
+ "rift": {
+  "kind": "black hole of the Sun's mass",
+  "mass_kg": 2.3079154002585046e+29,
+  "horizon_radius_m": 343,
+  "distance_from_world_km": 8295400.0,
+  "position": "always exactly opposite the Sun",
+  "look_per_common_iconography": "an accretion disc of the Sun's apparent width seen edge-on, cyan to white with a black centre; not modelled"
+ },
+ "sun_rift_orbit": {
+  "circuit_days": 28.0,
+  "measured": "against the stars; exact (the owner, 14 December 2026)",
+  "radius_km": 8295400.0,
+  "speed_of_each_km_s": 21.55,
+  "sense": "counter-clockwise seen from the north",
+  "plane": "tilted 25 degrees to the world's equator",
+  "sun_moves_against_the_stars_deg_per_day": 12.857
+ },
+ "cycle_of_light": {
+  "days": 28.0,
+  "note": "one cycle of light is one circuit of the Sun and the Rift; the Sun's height above the equator plane is asin(sin 25 deg * sin(2 pi t / 28 d)); the long night is the Fortnight; the long day has no name yet",
+  "by_place": {
+   "columns": [
+    "share_of_way_out",
+    "long_day_days",
+    "long_night_days",
+    "ring_top_above_horizon_deg"
+   ],
+   "rows": [
+    [
+     0.2,
+     16.2,
+     11.8,
+     9.5
+    ],
+    [
+     0.5,
+     14.6,
+     13.4,
+     19.3
+    ],
+    [
+     0.6,
+     14.0,
+     14.0,
+     19.2
+    ],
+    [
+     0.7,
+     13.5,
+     14.5,
+     19.8
+    ],
+    [
+     0.85,
+     13.2,
+     14.8,
+     27.5
+    ],
+    [
+     0.95,
+     21.2,
+     6.8,
+     49.5
+    ]
+   ],
+   "note": "point Sun, no air: the Sun counts as seen when it is above the local horizon and its ray clears the Ring and the world; worked out afresh for the world and Ring on trial"
+  }
+ },
+ "year": {
+  "days": 364,
+  "cycles_of_light": 13,
+  "moon_beats": 12
+ },
+ "calendars": {
+  "lunar": "12 months of 30 days and 4 holidays",
+  "solar_and_vorpal": "months of 28 days, one cycle of light each",
+  "open": [
+   "layout of the 28-day calendars",
+   "which month is the crossing month and where the year begins",
+   "equinoxes and solstices",
+   "the name of the long day"
+  ]
+ },
+ "moon": {
+  "decided": "kept by one star, a near pass to the world every 30 1/3 days on average, eleven near passes and one crossing a year; the Moon is eccentric and may stray from this path; the calendars hold",
+  "size": "not decided; yardstick 3,475 km wide",
+  "look_per_common_iconography": "veiled in grey-white clouds",
+  "placeholder_rule": {
+   "what": "a rough stand-in with the right size and rhythm; it does not follow the table loop for loop",
+   "loop_about_its_star": "an ellipse with the star at one focus, traced by Kepler's rule",
+   "far_point_from_star_km": 6300000,
+   "far_point_note": "6,300,000 km when the far end points at the world; about 5,800,000 km when it points away from the world; about 5,300,000 km when it points sideways",
+   "near_point_from_star_km": 830000,
+   "near_point_note": "about 830,000 km when the far end points at the world; about 1,100,000 km when it points away; about 1,450,000 km when it points sideways; never under 750,000 km",
+   "loop_days": 3.8,
+   "loops_per_beat": 8,
+   "loops_per_beat_note": "close to eight: in the turning view the far end steps about 45 degrees clockwise from one loop to the next",
+   "moon_goes_round_the_loop": "counter-clockwise seen from the north",
+   "long_axis_in_turning_view": "turns clockwise once in 364/12 days; its far end points at the world at each near pass",
+   "near_pass_km_from_world_range": [
+    1991000,
+    2226000
+   ],
+   "crossing": "once in 364 days, in place of the twelfth near pass: about 24 days from the send to the catch, passing 68,000 km from the world's centre in the plane of the Sun-Rift orbit",
+   "alternate_years": "with the Sun for 364 days, then with the Rift for 364 (mirror the path in the line x = 0)"
+  },
+  "table_file": "ledge_moon_path_two_year_cycle.csv",
+  "table_columns": "day, x_km, y_km, vx_km_s, vy_km_s in the turning view, every 0.01 day for 728 days, then it repeats; days 0 to 364 with the Sun, 364 to 728 with the Rift; velocities are as seen in the turning view",
+  "note": "the table is one exactly repeating path with a 68,000 km crossing pass, worked out afresh on 14 December 2026 for the 28-day circuit; its first data row is day 0.00 at x 0.0, y -68000.0; other paths with the same rhythm exist, and the pushes they need differ; not rechecked for the heavier Ring of the world on trial, which changes the close pass a little and the stand-in not at all",
+  "near_passes": {
+   "columns": [
+    "day",
+    "star",
+    "km_from_world"
+   ],
+   "rows": [
+    [
+     29.43,
+     "Sun",
+     2225653
+    ],
+    [
+     60.06,
+     "Sun",
+     2132955
+    ],
+    [
+     90.61,
+     "Sun",
+     2066707
+    ],
+    [
+     121.11,
+     "Sun",
+     2023174
+    ],
+    [
+     151.57,
+     "Sun",
+     1998763
+    ],
+    [
+     182.0,
+     "Sun",
+     1990903
+    ],
+    [
+     212.43,
+     "Sun",
+     1998763
+    ],
+    [
+     242.89,
+     "Sun",
+     2023174
+    ],
+    [
+     273.39,
+     "Sun",
+     2066707
+    ],
+    [
+     303.94,
+     "Sun",
+     2132955
+    ],
+    [
+     334.57,
+     "Sun",
+     2225653
+    ],
+    [
+     393.43,
+     "Rift",
+     2225653
+    ],
+    [
+     424.06,
+     "Rift",
+     2132955
+    ],
+    [
+     454.61,
+     "Rift",
+     2066707
+    ],
+    [
+     485.11,
+     "Rift",
+     2023174
+    ],
+    [
+     515.57,
+     "Rift",
+     1998763
+    ],
+    [
+     546.0,
+     "Rift",
+     1990903
+    ],
+    [
+     576.43,
+     "Rift",
+     1998763
+    ],
+    [
+     606.89,
+     "Rift",
+     2023174
+    ],
+    [
+     637.39,
+     "Rift",
+     2066707
+    ],
+    [
+     667.94,
+     "Rift",
+     2132955
+    ],
+    [
+     698.57,
+     "Rift",
+     2225653
+    ]
+   ]
+  },
+  "crossing_passes": {
+   "columns": [
+    "day",
+    "way",
+    "km_from_world"
+   ],
+   "rows": [
+    [
+     0.0,
+     "Rift to Sun",
+     68000
+    ],
+    [
+     364.0,
+     "Sun to Rift",
+     68000
+    ]
+   ]
+  },
+  "pushes": {
+   "columns": [
+    "day",
+    "kind",
+    "star",
+    "km_s"
+   ],
+   "rows": [
+    [
+     11.9214,
+     "catch",
+     "Sun",
+     -4.7786
+    ],
+    [
+     352.0786,
+     "send",
+     "Sun",
+     4.7786
+    ],
+    [
+     375.9214,
+     "catch",
+     "Rift",
+     -4.7786
+    ],
+    [
+     716.0786,
+     "send",
+     "Rift",
+     4.7786
+    ]
+   ],
+   "note": "km_s is the change of speed along the Moon's motion as seen from beside that star; a catch undoes a send"
+  }
+ },
+ "to_fixed_view": "X = x cos(a) - y sin(a), Y = x sin(a) + y cos(a), with a = a0 + 2 pi day / 28; the orbit plane is the fixed view's XY plane; the world's spin axis is tilted 25 degrees from Z and its direction does not change",
+ "not_fixed_yet": "starting angles (a0, the tilt's direction, the spin angle), and how day 0 of the Moon's table lines up with the cycle of light and the calendars: make them parameters"
+}

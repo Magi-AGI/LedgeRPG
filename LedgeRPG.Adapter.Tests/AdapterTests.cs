@@ -111,6 +111,65 @@ namespace LedgeRPG.Adapter.Tests
         }
 
         [Fact]
+        public void TryApply_KeepsCoresRefusalMessage_ForTheRpgLanesOwnCallers()
+        {
+            // Round 19 (D1, AC2): Apply drops why Core refused; TryApply hands it back, typed, with the original exception.
+            var module = new LedgeRPGGameModule();
+            var adapter = (LedgeRPGRulesAdapter)module.Rules;
+            var initial = (RPGState)module.CreateInitialState(DefaultConfig);
+
+            var outcome = adapter.TryApply(initial, new RPGAction((RPGActionKind)999), out var unchanged, out var refusal);
+
+            Assert.Equal(ApplyOutcome.Rejected, outcome);
+            Assert.Same(initial, unchanged);
+            Assert.Equal(RulesRefusalCode.RulesRefused, refusal.Code);
+            Assert.Equal("unknown action: 999", refusal.Reason);
+            Assert.IsType<LedgeRPG.Core.InvalidActionException>(refusal.Cause);
+            Assert.Equal(refusal.Cause.Message, refusal.Reason);
+            Assert.Equal("LedgeRPG.Core.InvalidActionException", refusal.CauseType);
+            // The shared contract is unchanged: Apply says the same, and nothing more.
+            Assert.Equal(outcome, adapter.Apply(initial, new RPGAction((RPGActionKind)999), out var again));
+            Assert.Same(initial, again);
+        }
+
+        [Fact]
+        public void TryApply_NullAction_IsTyped_AndAnAppliedActionHasNoRefusal()
+        {
+            var module = new LedgeRPGGameModule();
+            var adapter = (LedgeRPGRulesAdapter)module.Rules;
+            var initial = (RPGState)module.CreateInitialState(DefaultConfig);
+
+            Assert.Equal(ApplyOutcome.Rejected, adapter.TryApply(initial, null, out var same, out var none));
+            Assert.Same(initial, same);
+            Assert.Equal(RulesRefusalCode.NullAction, none.Code);
+            Assert.False(string.IsNullOrWhiteSpace(none.Reason));
+            Assert.Null(none.Cause);
+
+            Assert.Equal(ApplyOutcome.Applied, adapter.TryApply(initial, new RPGAction(RPGActionKind.Rest), out var rested, out var ok));
+            Assert.Null(ok);
+            Assert.Equal(initial.Step + 1, rested.Step);
+            // Stateless: nothing about the last call is kept on the adapter (no property to read; the same input, the same answer).
+            Assert.Equal(ApplyOutcome.Rejected, adapter.TryApply(initial, null, out _, out var second));
+            Assert.Equal(none.Reason, second.Reason);
+        }
+
+        [Fact]
+        public void TryApply_AfterTheEpisodeEnded_CarriesCoresTerminationMessage()
+        {
+            var module = new LedgeRPGGameModule();
+            var adapter = (LedgeRPGRulesAdapter)module.Rules;
+            var state = (RPGState)module.CreateInitialState(DefaultConfig);
+            for (int i = 0; i < 10000 && !state.Done; i++)
+                Assert.Equal(ApplyOutcome.Applied, adapter.TryApply(state, new RPGAction(RPGActionKind.Rest), out state, out _));
+            Assert.True(state.Done);
+
+            Assert.Equal(ApplyOutcome.Rejected, adapter.TryApply(state, new RPGAction(RPGActionKind.Rest), out var after, out var refusal));
+            Assert.Same(state, after);
+            Assert.Equal(RulesRefusalCode.RulesRefused, refusal.Code);
+            Assert.StartsWith("episode already terminated (", refusal.Reason);
+        }
+
+        [Fact]
         public void ApplyReturnsRejectedOnNullAction()
         {
             var module = new LedgeRPGGameModule();

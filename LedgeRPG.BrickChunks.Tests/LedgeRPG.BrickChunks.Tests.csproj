@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Round 37: VoxelPlanet's geography reads the Ledge Wheel. -->
+    <ProjectReference Include="..\LedgeRPG.Wheel\LedgeRPG.Wheel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- One source of truth: the exact file the Unity brick-chunk demo compiles into Magi.LedgeRPG.
          It is pure C# (no UnityEngine), so these tests run with the Editor closed. -->
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickChunkLayout.cs" Link="BrickChunkLayout.cs" />
@@ -40,6 +45,21 @@
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickWorld.cs" Link="BrickWorld.cs" />
     <!-- Round 15: the view's focus moved by a middle-drag grab, W/A/S/D, F and R (pure C#). -->
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPan.cs" Link="BrickPan.cs" />
+    <!-- Round 18: the encounter slice (actors, contact, one request per contact, the hold, results applied once, the return). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickEncounters.cs" Link="BrickEncounters.cs" />
+    <!-- Round 24: the planet address core (Stage 0 of the round-23 plan) and the planet tiles/terrain it drives (pure C#). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPlanet.cs" Link="BrickPlanet.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPlanetTiles.cs" Link="BrickPlanetTiles.cs" />
+    <!-- Round 26: the walkable oblate planet (round 25 concept, playable behind the oblate-planet launch flag): its pure-C# core. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\OblatePlanet.cs" Link="OblatePlanet.cs" />
+    <!-- Round 29: the cube planet (one planet-fixed lattice of real cubes, six straight-on views, the scale ledger): its pure-C# core. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelPlanet.cs" Link="VoxelPlanet.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelWallAudit.cs" Link="VoxelWallAudit.cs" />
+    <!-- Round 37: the Wheel-driven geography (pure C#; it reads LedgeRPG.Wheel, referenced below). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\PlanetGeography.cs" Link="PlanetGeography.cs" />
+    <!-- Round 38: the frame-time instrumentation (pure C#). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelFrameProbe.cs" Link="VoxelFrameProbe.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCameraRules.cs" Link="VoxelCameraRules.cs" />
   </ItemGroup>
 
 </Project>

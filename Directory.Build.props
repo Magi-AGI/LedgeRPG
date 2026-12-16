@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Round 19 (D6): the three Unity plugin assemblies (their DLLs are committed in LedgeRPG/Assets/Plugins/LedgeRPG/) must
+    rebuild byte-identically from any clone of the commit that holds them. By default the .NET SDK stamps the build's git
+    commit into the DLL (AssemblyInformationalVersion "1.0.0+<sha>") and writes a SourceLink map (commit, repository URL and
+    the local checkout path) into the PDB, whose identity the DLL records, so a DLL built at one commit can never match a
+    rebuild at the next. Off for these three projects only; set here (before the SDK's targets) because the SourceLink
+    import is decided at evaluation. The path mapping lives in Directory.Build.targets.
+    Round 35: LedgeRPG.Wheel (the Ledge Wheel layout, a fourth plugin assembly) joins them.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'LedgeRPG.Core' Or '$(MSBuildProjectName)' == 'LedgeRPG.Lattice' Or '$(MSBuildProjectName)' == 'LedgeRPG.Scaled' Or '$(MSBuildProjectName)' == 'LedgeRPG.Wheel'">
+    <SuppressImplicitGitSourceLink>true</SuppressImplicitGitSourceLink>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

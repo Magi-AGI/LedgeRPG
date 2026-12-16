@@ -1,0 +1,17 @@
+# Round 19 (D6): the sources of the three Unity plugin assemblies check out with LF on every machine. Their DLLs are
+# committed (LedgeRPG/Assets/Plugins/LedgeRPG/) and built deterministically; the PDB identity written into each DLL hashes
+# the source bytes, so the same line endings everywhere keep a fresh build byte-identical to the committed copy.
+LedgeRPG.Core/**/*.cs text eol=lf
+LedgeRPG.Lattice/**/*.cs text eol=lf
+LedgeRPG.Scaled/**/*.cs text eol=lf
+# Round 35's fourth plugin assembly, LedgeRPG.Wheel, under the same rule (added at the round 39 checkpoint: without it a fresh
+# clone on a core.autocrlf=true machine checks its sources out with CRLF and rebuilds a different LedgeRPG.Wheel.dll).
+LedgeRPG.Wheel/**/*.cs text eol=lf
+# Round 33 r2: the astronomy data is held to recorded SHA-256s at runtime, so its bytes must not change on checkout.
+LedgeRPG/Assets/_Project/Resources/LedgeRPG/round33-*.csv -text
+LedgeRPG/Assets/_Project/Resources/LedgeRPG/round33-*.json -text
+# Round 34: the flatter-world data on trial, held to recorded SHA-256s in the same way.
+LedgeRPG/Assets/_Project/Resources/LedgeRPG/round34-*.csv -text
+LedgeRPG/Assets/_Project/Resources/LedgeRPG/round34-*.json -text
+# Round 35: the card's test places (CRLF as supplied), held to a recorded SHA-256 by the Wheel tests and the explorer self-test.
+LedgeRPG/Assets/_Project/Resources/LedgeRPG/ledge_wheel_test_places.csv -text

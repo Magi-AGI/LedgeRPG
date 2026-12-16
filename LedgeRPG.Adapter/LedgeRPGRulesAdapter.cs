@@ -11,7 +11,13 @@ namespace LedgeRPG.Adapter
     /// entirely inside RPGState's wrapped World, never on the adapter.
     public sealed class LedgeRPGRulesAdapter : RulesAdapterBase<RPGState, RPGAction>
     {
-        public override ApplyOutcome Apply(RPGState state, RPGAction action, out RPGState newState)
+        public override ApplyOutcome Apply(RPGState state, RPGAction action, out RPGState newState) =>
+            TryApply(state, action, out newState, out _);
+
+        /// Round 19 (D1): Apply, plus WHY a Rejected was rejected, for the RPG lane's own callers. The shared contract is untouched
+        /// (Apply still returns only the ApplyOutcome); the detail is handed back beside it, never stored on the adapter, so the
+        /// adapter stays stateless and thread-safe. refusal is null when the action was Applied.
+        public ApplyOutcome TryApply(RPGState state, RPGAction action, out RPGState newState, out RulesRefusal refusal)
         {
             // Defensive against null — the framework's non-generic bridge casts
             // object→RPGAction and could land here with a null if a client
@@ -21,6 +27,7 @@ namespace LedgeRPG.Adapter
             if (action == null)
             {
                 newState = state;
+                refusal = new RulesRefusal(RulesRefusalCode.NullAction, "no action: the wire name did not parse to an RPG action", null);
                 return ApplyOutcome.Rejected;
             }
 
@@ -33,16 +40,19 @@ namespace LedgeRPG.Adapter
             {
                 advanced.ApplyAction(action.Kind);
             }
-            catch (InvalidActionException)
+            catch (InvalidActionException e)
             {
                 // Rules refused (bogus enum, or action after termination).
                 // Return the unchanged snapshot so the client can reconcile
-                // against an authoritative no-op.
+                // against an authoritative no-op. Round 19 (D1): Core's own
+                // message is kept, not dropped.
                 newState = state;
+                refusal = new RulesRefusal(RulesRefusalCode.RulesRefused, e.Message, e);
                 return ApplyOutcome.Rejected;
             }
 
             newState = new RPGState(advanced);
+            refusal = null;
             return ApplyOutcome.Applied;
         }
 
@@ -130,5 +140,34 @@ namespace LedgeRPG.Adapter
             long rounded = (long)System.Math.Round(scaled);
             return unchecked((ulong)rounded);
         }
+    }
+
+    /// Round 19 (D1): why the RPG rules rejected an action. Local to the RPG lane's adapter (not part of the shared
+    /// MagiGameServer contract, whose ApplyOutcome is unchanged).
+    public enum RulesRefusalCode
+    {
+        /// No action reached the rules (a null, e.g. an unparsed wire name).
+        NullAction,
+        /// LedgeRPG.Core refused it (InvalidActionException: an unknown action, or one after the episode ended).
+        RulesRefused,
+    }
+
+    /// Round 19 (D1): a rejected action, typed: the code, the words (Core's own message when Core refused), and the original cause.
+    public sealed class RulesRefusal
+    {
+        public RulesRefusal(RulesRefusalCode code, string reason, Exception cause)
+        {
+            Code = code;
+            Reason = string.IsNullOrWhiteSpace(reason) ? code.ToString() : reason;
+            Cause = cause;
+        }
+
+        public RulesRefusalCode Code { get; }
+        public string Reason { get; }
+        /// The exception Core threw (null when Core was never asked). For the lane's own in-process callers: never serialize it
+        /// across a wire or RPC boundary (round 19 review); send Code and Reason instead.
+        public Exception Cause { get; }
+        public string CauseType => Cause?.GetType().FullName ?? "";
+        public override string ToString() => $"{Code}: {Reason}";
     }
 }

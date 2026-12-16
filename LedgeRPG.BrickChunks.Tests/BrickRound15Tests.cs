@@ -238,7 +238,7 @@ namespace LedgeRPG.BrickChunks.Tests
             Assert.Equal(MoveMode.TurnBased, BrickLive.Toggle(MoveMode.Live));
             Assert.NotEqual(BrickLive.Describe(MoveMode.Live), BrickLive.Describe(MoveMode.TurnBased));
             Assert.Contains("L:", BrickLive.Describe(MoveMode.Live));
-            Assert.Contains("Space", BrickLive.Describe(MoveMode.TurnBased));
+            Assert.Contains(BrickControls.EndTurnKey, BrickLive.Describe(MoveMode.TurnBased)); // round 19: Enter (was Space)
         }
 
         /// The walker's whole observable state.

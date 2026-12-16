@@ -1,0 +1,26 @@
+key,value,unit,source,note
+source.revision,2026-12-14,text,the supplied constants file (its revision field),the revision of the Astronomical Model this data is tied to; the loader holds the shipped constants file's own revision field to it
+source.sha256,0a49060de8c04fc97690efd65f380b2a707e2994e4914b5ad52425a832317e74,sha256 hex,the supplied constants file as staged for round 33,identity of the supplied file; the shipped copy differs from it only where names are withheld
+source.constants_resource,LedgeRPG/round33-stellar-system-constants,resource path,Track B,the shipped copy of the supplied constants file: every number of the card is read from it by name at runtime and in the tests and none is re-typed here
+source.constants_sha256,d0d1287a05fa5ce30be6c4233a63e5e0119b2dabc29a10f1349dd7b7839fa3ed,sha256 hex,Track B (the shipped copy),the loader hashes the copy it loads and fails on any difference
+source.names_withheld,5,places,Track B (this repository is public),personal names in five places of the supplied file read 'the owner' or 'the assistant' in the shipped copy; no key and no number changed
+caveat,"AI-drafted 2026-12-13 by [the assistant] from a working session with [the owner]. Not reviewed by the owner.",text,"the card's caveat line 1 as the card words it, the personal names withheld (this repository is public)",carried with the data
+caveat.update,"Updated 2026-12-14 by [the assistant], at [the owner]'s direction, for a Sun–Rift circuit of exactly 28 days.",text,"the card's caveat line 2 as the card words it, the personal names withheld",carried with the data
+status,PROVISIONAL working model; not canon,text,the card (it calls itself a working model and not settled canon),the body and the sky are provisional stand-ins
+world.profile_resource,LedgeRPG/round33-world-profile,resource path,Track B,the supplied ledge_world_profile.csv shipped byte for byte
+world.profile_sha256,1a54a66d8fa453dd6ff07a20d2f30f415352e2bfc0d5a40bcec2bdabe40f1cd9,sha256 hex,the supplied profile file,the loader hashes the profile it loads and fails on any difference
+ring.identifier,EquatorialTorus,name,Track B (PROVISIONAL; the card gives the Ring no object name),'ring' already names the drawn distance bands in this code (RingCubes; CollectFacesRing)
+ring.drawn,1,flag,Track B (the card's open decision 2),1: the Ring is drawn as a torus stand-in and framed by the whole-world view
+orbit.node_azimuth_deg,0.0,deg,Track B parameter (the card: the tilt's direction is fixed against the stars; its angle is not fixed yet),where the Sun-Rift orbit rises through the equator plane: from +X toward +Z (counter-clockwise seen from the north); held still (no drift)
+orbit.sun_phase_deg,160.0,deg,Track B PROVISIONAL parameter (the card: the starting angle a0 is not fixed yet),the static Sun's place on its orbit from the node in the direction of motion; chosen so that the Sun and the Rift and the Moon all stand low enough over the equator plane for the camera's frames to hold them (round 33 b1 used 90: the Sun at its highest and above every frame from the north pole)
+moon.star,Sun,name,Track B PROVISIONAL parameter (the card: with the Sun one year and the Rift the next),the star the static Moon is drawn beside
+moon.size_choice,yardstick,text,Track B PROVISIONAL choice (the card: the Moon's size is not decided),the static Moon is drawn at the card's yardstick width read whole from moon.size in the constants file (no copy of the number here)
+moon.loop_point,far point,text,Track B choice on the card's moon.placeholder_rule,the static Moon stands at its loop's far point from its star (moon.placeholder_rule.far_point_from_star_km)
+moon.axis_turn_deg,20.0,deg,Track B PROVISIONAL parameter (the card: how day 0 lines up is not fixed yet),the loop's long axis turned this far clockwise (the way the rule turns it) from pointing at the world; with no turn the Moon would stand on the line from the world to its star
+rift.standin_width_as_sun,1.0,ratio,the card (an accretion disc of the Sun's apparent width),the Rift stand-in's width over the Sun stand-in's
+rift.standin_thickness_share,0.08,ratio,Track B PROVISIONAL,the Rift stand-in's thickness over its width: a flat disc in the orbit plane
+standin.draw_beyond_scene,2.0,scene radii,Track B (the card's stand-in licence),each stand-in is drawn this many scene radii beyond the camera's distance from the world's centre along its true direction from the camera with its size scaled to keep its true width in the sky
+look.sun_rgb,1.00 0.64 0.32,rgb,Track B (the card: a red dwarf - its temperature is sun.surface_K in the constants file - seen orange-white),stand-in colour
+look.rift_rgb,0.40 0.95 1.00,rgb,Track B (the card: cyan to white),stand-in colour
+look.moon_rgb,0.80 0.82 0.85,rgb,Track B (the card: veiled in grey-white cloud),stand-in colour
+look.ring_rgb,0.52 0.47 0.42,rgb,Track B,torus stand-in colour (the Ring's look is not modelled)

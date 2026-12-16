@@ -9,4 +9,6 @@
   <Project Path="LedgeRPG.Scaled/LedgeRPG.Scaled.csproj" />
   <Project Path="LedgeRPG.Lattice.Tests/LedgeRPG.Lattice.Tests.csproj" />
   <Project Path="LedgeRPG.Lattice/LedgeRPG.Lattice.csproj" />
+  <Project Path="LedgeRPG.Wheel.Tests/LedgeRPG.Wheel.Tests.csproj" />
+  <Project Path="LedgeRPG.Wheel/LedgeRPG.Wheel.csproj" />
 </Solution>

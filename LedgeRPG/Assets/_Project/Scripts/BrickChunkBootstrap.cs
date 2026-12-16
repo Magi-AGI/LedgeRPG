@@ -32,11 +32,13 @@ namespace Magi.LedgeRPG
     ///     select or deselect it (it starts selected). Selected, hovering a cell previews the move from where the unit
     ///     stands along the cheapest walkable path, with its cost (a white line, or red if too far); a click makes exactly
     ///     that move, whole, if this turn's movement (8 steps on open ground, provisional) pays for it, and otherwise is
-    ///     refused (HUD line, red flash) and changes nothing. Space ends the turn: the only refresh.
+    ///     refused (HUD line, red flash) and changes nothing. The end-turn key ends the turn: the only refresh. Round 19 (owner:
+    ///     "make enter the enter key, leave space for a potential jump"): Enter (and the keypad's Enter) ends the turn; Space is
+    ///     reserved and inert (nothing reads it). One switch: BrickControls.EnterEndsTurn.
     ///   - TURN (round 9, VIEW only): middle-drag, Q/E and Page Up/Down turn and tilt the camera round the board (round 15:
     ///     round the focus, the middle of the view); R resets to the zoom controller's pose (the round-8 fixed view at Scale0).
     ///     BrickOrbit holds the angles. PAN (round 15): W/A/S/D move the focus; F puts it on the unit.
-    ///   - MODE (round 15): L switches turn-based (Space walks an order on, the default) and live (it walks on by itself).
+    ///   - MODE (round 15): L switches turn-based (the end-turn key walks an order on, the default) and live (it walks on by itself).
     ///   - SCALES (round 10, as amended by the owner: "eight chunks to a super chunk ... powers of 2 cubed"): the wheel
     ///     changes what a CELL is, doubling every axis per scale. Scale0: the fine hexes (chunk columns, pitch 2), drawn
     ///     in cubes. Scale1: parents, super-chunk columns (2 x 2 x 2 chunks, pitch 4). Scale2: grandparents (2 x 2 x 2
@@ -68,11 +70,40 @@ namespace Magi.LedgeRPG
     ///       the time tier). ONE WORLD (BrickWorld): the board plus ground that continues it, walkable across the old edge; the
     ///       board and a ring round it are real cubes at x1..x4 (one grid, no seam), the far ground and every step from x8 one
     ///       sampled surface (BrickOverviewTerrain) where the board is sampled like everything else. ORDERS: a click commits the
-    ///       whole route, walks this turn's part (animated) and waits; Space walks the next part; Esc or a right-click cancels.
+    ///       whole route, walks this turn's part (animated) and waits; the end-turn key (Enter since round 19) walks the next part;
+    ///       Esc or a right-click cancels.
     ///       TIME TIERS: the turn's movement is its tier's (8.0, 16.0, 128.0), latched at the turn's start.
     [DefaultExecutionOrder(100)]
     public sealed class BrickChunkBootstrap : MonoBehaviour
     {
+        /// Round 19: the keys that end the turn and the keys kept free, from the one switch BrickControls.EnterEndsTurn. Update reads
+        /// the end-turn keys (one end of turn per frame however many go down together; a held key never repeats it); nothing reads
+        /// the reserved keys.
+        public static readonly Key[] EndTurnKeys = BrickControls.EnterEndsTurn ? new[] { Key.Enter, Key.NumpadEnter } : new[] { Key.Space };
+        public static readonly Key[] ReservedKeys = BrickControls.EnterEndsTurn ? new[] { Key.Space } : new Key[0];
+
+        /// Round 19: whether an end-turn key went down this frame (wasPressedThisFrame: the press, never the hold).
+        public static bool EndTurnPressed(Keyboard keyboard)
+        {
+            if (keyboard == null) return false;
+            foreach (var key in EndTurnKeys)
+                if (keyboard[key].wasPressedThisFrame) return true;
+            return false;
+        }
+
+        /// Round 21: the resume key (BrickControls.ResumeKey names it in the HUD). Update reads it only with the resume route
+        /// (EncounterResumeArg); without it nothing reads this key.
+        public static readonly Key[] ResumeKeys = { Key.G };
+
+        /// Round 21: whether the resume key went down this frame (the press, never the hold).
+        public static bool ResumePressed(Keyboard keyboard)
+        {
+            if (keyboard == null) return false;
+            foreach (var key in ResumeKeys)
+                if (keyboard[key].wasPressedThisFrame) return true;
+            return false;
+        }
+
         // Board and drawing constants are constants, not serialized fields: a scene's saved values silently
         // override a corrected default (round 5).
 
@@ -118,6 +149,51 @@ namespace Magi.LedgeRPG
 
         /// The marker starts on [1,0] floor 2: the way down into the sunken road, at the front of the board.
         public static readonly WalkCell MarkerStart = new WalkCell(new BrickChunk(1, 0), 2);
+
+        // Round 18: the encounter slice (BrickEncounters). Off unless the player is launched with EncounterSliceArg or the
+        // Inspector box is ticked; off, none of it exists and the demo is exactly round 17's.
+        public const string EncounterSliceArg = "--encounter-slice";
+        /// Round 21: the resume route, opt-in. It also switches the slice on, adds a second actor that the kept route meets after the
+        /// wanderer, and turns on the resume key (ResumeKeys). Without it the slice is rounds 18-20's exactly.
+        public const string EncounterResumeArg = BrickSliceActors.ResumeRouteArg;
+
+        /// Round 24 (Stage 1 of the round-23 plan, opt-in): the planet layer (BrickPlanetView). With it, the wheel keeps zooming out past
+        /// x128, gliding the same camera continuously up to an Earth-size sphere in orbit and back; without it the demo is round 22's
+        /// exactly. Beyond x128 is a VIEW: the visual step the rules and drawings use stays x128 (so the time tier, the legibility, the
+        /// order and every cell are exactly as at x128), hover and clicks do nothing, and zooming back in lands on x128's own pose.
+        public const string PlanetArg = "--planet";
+        /// The planet's top zoom step: 2^23 base hexes, one hex wider than Earth's diameter (round 23: 24 levels counting x1).
+        public const int TopPlanetStep = 23;
+        /// The glide's speed, in doublings a second.
+        public const double PlanetZoomRate = 4.0;
+        private BrickPlanetView _planet;
+        private int _planetStep;      // 0, or the planet step (8..TopPlanetStep) the wheel has asked for
+        private double _planetZoom = BrickScaleLadder.TopVisualStep; // the zoom exponent drawn now; glides to the step asked for
+        /// Round 24 review (Codex 1): notches in (finer than x128) asked for while the camera is still gliding down to x128. They are
+        /// taken one a frame once it is there (DrainPendingInward), so a fast scroll in never cuts the glide short.
+        private int _pendingInward;
+        public BrickPlanetView Planet => _planet;
+        public bool PlanetOn => _planet != null;
+        /// The planet step asked for (0 = not beyond x128).
+        public int PlanetStep => _planetStep;
+        /// The zoom exponent the camera is drawn at (2^z base hexes across a hex): continuous while it glides.
+        public double PlanetZoom => _planetZoom;
+        /// The view is beyond x128 (asked for, or still gliding back).
+        public bool BeyondBoard => _planet != null && (_planetStep > 0 || _planetZoom > BrickScaleLadder.TopVisualStep);
+        /// Frames the glide has moved the camera (the zoom crossed the scales over this many drawn frames).
+        public int PlanetGlideFrames { get; private set; }
+        // Round 21: the ids and cells come from BrickSliceActors, the one list the demo and its tests share (same values as before).
+        public static readonly ActorId UnitActorId = BrickSliceActors.UnitId;
+        public static readonly ActorId WandererId = BrickSliceActors.WandererId;
+        public const string WandererName = BrickSliceActors.WandererName;
+        /// Open ground just east of the round-8 scene, out of contact with the start; the route east to [4,4] f3 meets it at [2,1].
+        public static readonly WalkCell WandererCell = BrickSliceActors.WandererCell;
+        public static readonly Color WandererColor = new Color(0.98f, 0.80f, 0.15f); // gold: a standing pillar, not the unit's disc
+        /// Round 21: the resume route's second actor, a sky-blue pillar on BrickSliceActors.SecondCell ([4,2] f3).
+        public static readonly Color SecondActorColor = new Color(0.40f, 0.70f, 1.00f);
+        public const float ActorDiameter = 0.55f;
+        public const float ActorHeight = 0.45f;
+        public static readonly Color EncounterOpenPanelColor = new Color(0.30f, 0.04f, 0.04f, 0.88f);
 
         /// Added to the HUD's marker line while the cutaway hides the marker's floor (and so the marker).
         public const string MarkerHiddenNote = " (above the cutaway, hidden)";
@@ -243,6 +319,29 @@ namespace Magi.LedgeRPG
         private RectTransform _helpPanel;
         private Text _hudHint;                 // round 16: the one-line H hint, bottom left, shown with the panels on or off
         private RectTransform _hudHintPanel;
+        [SerializeField, Tooltip("Round 18: the encounter slice (also switched on by launching with --encounter-slice).")]
+        private bool encounterSlice;
+        private BrickEncounters _encounters;   // round 18: null unless the slice is on
+        private Renderer _wandererMarker;
+        private Renderer _secondMarker;        // round 21: the resume route's second actor (null without the route)
+        private bool _resumeRoute;             // round 21: launched with EncounterResumeArg
+        private RectTransform _encounterPanel; // round 18: the encounter banner, bottom centre; H does not hide it
+        private Text _encounterText;
+
+        /// Round 18: the encounter slice, when it is on (null otherwise).
+        public BrickEncounters Encounters => _encounters;
+        public bool EncounterSliceOn => _encounters != null;
+        /// Round 18: an encounter is open: the map is held (no order, no end of turn, live mode waits).
+        public bool EncounterPaused => _encounters != null && _encounters.Paused;
+        public Renderer WandererMarker => _wandererMarker;
+        /// Round 21: the resume route is on (a second actor; the resume key is read).
+        public bool ResumeRouteOn => _resumeRoute;
+        public Renderer SecondActorMarker => _secondMarker;
+        public Text EncounterBannerText => _encounterText;
+        public RectTransform EncounterBannerPanel => _encounterPanel;
+        /// Round 18: where an actor's pillar stands on a cell at the step on screen (as MarkerPoint, for the taller pillar).
+        public Vector3 ActorPoint(WalkCell cell) =>
+            CellCentreAt(cell, DisplayHeightOf(cell), (MarkerLift + ActorHeight * 0.5f) * LegibilityScale(_visualStep));
 
         /// The round-10 board's cubes (rounds 8-13): drawn one renderer each at x1.
         public BrickTerrain Terrain => _terrain;
@@ -341,12 +440,12 @@ namespace Magi.LedgeRPG
         public int OrdersIssued => _walker.OrdersIssued;
         public int OrdersArrived => _walker.OrdersArrived;
         public int OrdersCancelled => _walker.OrdersCancelled;
-        /// What the last click, Space or cancel did to the order (null before any).
+        /// What the last click, end of turn or cancel did to the order (null before any).
         public OrderStep LastOrderStep { get; private set; }
         /// The time tier of the turn in progress (latched at its start) and the movement it started with.
         public int TurnTier => _walker.TurnTier;
         public int TurnAllowanceTenths => _walker.TurnAllowanceTenths;
-        /// The tier the next turn would latch if Space were pressed now: the time tier of the visual step on screen.
+        /// The tier the next turn would latch if the end-turn key were pressed now: the time tier of the visual step on screen.
         public int NextTurnTier => BrickScaleLadder.TimeTierAt(_visualStep);
         /// The marker's animation along the part of the route just walked: running or not, how far (0..1), and every frame's
         /// sample (time since start, marker position) of the last animation, for the self-test's in-between frames.
@@ -426,6 +525,8 @@ namespace Magi.LedgeRPG
         /// Round 15 (Amendment 2): the movement mode, the turns live mode started by itself, and the L presses.
         public MoveMode Mode => _mode;
         public int LiveTurns { get; private set; }
+        /// Round 18 review: times live mode walked a route on in the SAME turn (movement an encounter left), starting no turn.
+        public int LiveResumes { get; private set; }
         public int ModeSwitches { get; private set; }
         public bool LiveStalled => _liveStalled;
         /// Round 15: the world's square the focus stays in (world units): +-800 chunk columns.
@@ -646,6 +747,30 @@ namespace Magi.LedgeRPG
 
         private void Start()
         {
+            // Round 35 (opt-in): launched with WheelExplorer.FlagArg, the Ledge Wheel feature explorer (a flat map of the northern face)
+            // takes the scene instead (the same pattern as rounds 26 and 29). Without the flag, this line changes nothing.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), WheelExplorer.FlagArg) >= 0)
+            {
+                gameObject.AddComponent<WheelExplorer>();
+                enabled = false;
+                return;
+            }
+            // Round 26 (opt-in): launched with OblatePlanetDemo.FlagArg, the walkable oblate planet takes the scene instead and nothing
+            // of the flat board is built (this component then stays disabled). Without the flag, this line changes nothing.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), OblatePlanetDemo.FlagArg) >= 0)
+            {
+                gameObject.AddComponent<OblatePlanetDemo>();
+                enabled = false;
+                return;
+            }
+            // Round 29 (opt-in): launched with VoxelPlanetDemo.FlagArg, the cube planet takes the scene instead (the same pattern as
+            // round 26). Without the flag, this line changes nothing.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), VoxelPlanetDemo.FlagArg) >= 0)
+            {
+                gameObject.AddComponent<VoxelPlanetDemo>();
+                enabled = false;
+                return;
+            }
             _terrain = BrickTerrain.Round10Board();
             _columns.AddRange(BrickTerrain.Round10ColumnsList());
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -653,6 +778,13 @@ namespace Magi.LedgeRPG
             WorldBuildMs = watch.Elapsed.TotalMilliseconds;
             _grid = _world.DetailGrid;
             _walker = new BrickWalker(_world, MarkerStart);
+            // Round 21: the resume route (EncounterResumeArg) switches the slice on, with the second actor; the default slice's list is
+            // the wanderer alone, as before.
+            var args = Environment.GetCommandLineArgs();
+            _resumeRoute = Array.IndexOf(args, EncounterResumeArg) >= 0;
+            if (encounterSlice || _resumeRoute || Array.IndexOf(args, EncounterSliceArg) >= 0)
+                _encounters = new BrickEncounters(_walker, UnitActorId, BrickSliceActors.Actors(_resumeRoute),
+                                                  new UnavailableEncounterPort()); // round 18: no card-game entry can be called yet
             _boardColumns = new HashSet<BrickChunk>(_columns);
             watch.Restart();
             foreach (var scale in new[] { BrickScale.Fine, BrickScale.Parent, BrickScale.Grandparent })
@@ -664,9 +796,17 @@ namespace Magi.LedgeRPG
             RecomputeHeights();
             BuildHexGrid();
             BuildMarker();
+            BuildActorMarkers();   // round 18: only with the encounter slice
             BuildHud();
+            BuildEncounterBanner(); // round 18: only with the encounter slice
             ConfigureCamera();
             BuildFarGround();
+            // Round 24: the planet layer, opt-in (PlanetArg); without the flag nothing of it exists.
+            if (Array.IndexOf(args, PlanetArg) >= 0 && _cam != null)
+            {
+                _planet = gameObject.AddComponent<BrickPlanetView>();
+                _planet.Init(_cam);
+            }
             RefreshHud();
         }
 
@@ -1223,6 +1363,44 @@ namespace Magi.LedgeRPG
             _marker.transform.localScale = new Vector3(MarkerDiameter, MarkerHeight * 0.5f, MarkerDiameter) * scale;
             if (!MarkerAnimating) _marker.transform.position = MarkerPoint(_walker.Position);
             ShowMarkerIfShown();
+            PlaceActorMarkers(); // round 18: the other actors follow every redraw the unit's marker does
+        }
+
+        /// Round 18: the wanderer, a gold pillar standing on its cell (only with the encounter slice). It never moves. Round 21: with
+        /// the resume route, the second actor too, a sky-blue pillar on its cell.
+        private void BuildActorMarkers()
+        {
+            if (_encounters == null) return;
+            _wandererMarker = BuildActorPillar(WandererId, WandererColor);
+            if (_resumeRoute) _secondMarker = BuildActorPillar(BrickSliceActors.SecondId, SecondActorColor);
+            PlaceActorMarkers();
+        }
+
+        private Renderer BuildActorPillar(ActorId id, Color color)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = "Actor " + id;
+            go.transform.SetParent(transform, worldPositionStays: true);
+            Destroy(go.GetComponent<Collider>());
+            var pillar = go.GetComponent<Renderer>();
+            pillar.shadowCastingMode = ShadowCastingMode.Off;
+            PaperMaterials.Paint(pillar, color);
+            return pillar;
+        }
+
+        /// Round 18: like the unit's marker: scaled for legibility from x8 out, drawn only while its floor is shown.
+        private void PlaceActorMarkers()
+        {
+            PlaceActorPillar(_wandererMarker, WandererCell);
+            PlaceActorPillar(_secondMarker, BrickSliceActors.SecondCell); // round 21: the resume route only (null otherwise)
+        }
+
+        private void PlaceActorPillar(Renderer pillar, WalkCell cell)
+        {
+            if (pillar == null) return;
+            pillar.transform.localScale = new Vector3(ActorDiameter, ActorHeight * 0.5f, ActorDiameter) * LegibilityScale(_visualStep);
+            pillar.transform.position = ActorPoint(cell);
+            pillar.enabled = IsOverview || IsShown(cell);
         }
 
         /// Where the marker stands on a cell at the step on screen: the cell's centre at its drawn height, lifted.
@@ -1306,6 +1484,28 @@ namespace Magi.LedgeRPG
         /// (LeaveOverview), returning to exactly the x4 pose. A view: the walker is never read or changed.
         private void StepVisual(int delta)
         {
+            if (_planet != null && _haveScale2Pose)
+            {
+                // Round 24: with the planet on, a notch out at x128 (or any notch while beyond it) steps the planet zoom instead.
+                if (_planetStep > 0 || (delta > 0 && _visualStep == BrickScaleLadder.TopVisualStep && _pendingInward == 0))
+                {
+                    StepPlanet(delta);
+                    return;
+                }
+                // Round 24 review (Codex 1): while the camera is still gliding down to x128, or notches in already wait, a notch in waits
+                // too (and a notch out takes one back): the glide is never cut short and the view never jumps from orbit to the board.
+                if (_planetZoom > BrickScaleLadder.TopVisualStep || _pendingInward > 0)
+                {
+                    _pendingInward = Mathf.Clamp(_pendingInward - delta, 0, _visualStep);
+                    return;
+                }
+            }
+            StepVisualLadder(delta);
+        }
+
+        /// One step of the board's own ladder (round 13's rule, unchanged; split out in round 24 so the queued notches take it too).
+        private void StepVisualLadder(int delta)
+        {
             int k = Mathf.Clamp(_visualStep + delta, 0, BrickScaleLadder.TopVisualStep);
             if (k == _visualStep) return;
             int was = _visualStep;
@@ -1327,6 +1527,52 @@ namespace Magi.LedgeRPG
 
         /// The camera pose of an overview step: the x4 pose's offset from the pivot times 2^(k - 2), same aim.
         public Vector3 OverviewPosePosition(int k) => _pivot + (_scale2BasePos - _pivot) * (1 << (k - 2));
+
+        /// Round 24: the same rule at a continuous zoom exponent z (the planet glide): x4's offset from the pivot times 2^(z - 2), same aim.
+        public Vector3 PlanetPosePosition(double z) => _pivot + (_scale2BasePos - _pivot) * (float)Math.Pow(2.0, z - 2.0);
+
+        /// Round 24: one wheel notch beyond x128 (planet on): the planet step asked for moves by one (8..TopPlanetStep; back to x128
+        /// below 8). The camera then glides there (AdvancePlanetZoom). A view: the walker is never read or changed.
+        private void StepPlanet(int delta)
+        {
+            int current = _planetStep > 0 ? _planetStep : BrickScaleLadder.TopVisualStep;
+            int target = Mathf.Clamp(current + delta, BrickScaleLadder.TopVisualStep, TopPlanetStep);
+            if (target == current) return;
+            if (_planetStep == 0)
+            {
+                // Leaving x128 for the planet: nothing is hovered beyond it.
+                if (RefusalFlashActive) EndRefusalFlash();
+                ClearHover();
+                ClearOverviewHover();
+            }
+            _planetStep = target > BrickScaleLadder.TopVisualStep ? target : 0;
+            RefreshHud();
+        }
+
+        /// Round 24 review (Codex 1): once the glide has brought the camera down to x128, the notches in that waited are taken one a
+        /// frame, each exactly one board step, as the wheel would take them.
+        private void DrainPendingInward()
+        {
+            if (_pendingInward <= 0 || _planetStep > 0 || _planetZoom != BrickScaleLadder.TopVisualStep) return;
+            _pendingInward--;
+            StepVisualLadder(-1);
+        }
+
+        /// Round 24: the glide. Every frame the zoom exponent moves towards the step asked for at PlanetZoomRate doublings a second and
+        /// the camera is placed at that exponent's pose, so the picture crosses every scale in between. Back at exactly x128 the pose
+        /// is x128's own (OverviewPosePosition), bit for bit.
+        private void AdvancePlanetZoom(float dt)
+        {
+            double goal = _planetStep > 0 ? _planetStep : BrickScaleLadder.TopVisualStep;
+            if (_planetZoom == goal) return;
+            double move = PlanetZoomRate * Math.Max(dt, 1e-3);
+            _planetZoom = Math.Abs(goal - _planetZoom) <= move ? goal : _planetZoom + Math.Sign(goal - _planetZoom) * move;
+            PlanetGlideFrames++;
+            _basePos = _planetZoom == BrickScaleLadder.TopVisualStep ? OverviewPosePosition(BrickScaleLadder.TopVisualStep) : PlanetPosePosition(_planetZoom);
+            _baseRot = _scale2BaseRot;
+            ApplyOrbit();
+            if (_planetZoom == goal) RefreshHud();
+        }
         public Quaternion OverviewPoseRotation => _scale2BaseRot;
 
         /// Round 13 review (Codex): one Stopwatch over the whole step change (build on a first visit, line meshes, redraw):
@@ -1826,21 +2072,32 @@ namespace Magi.LedgeRPG
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
             HandleWheel(mouse); // first, so a click in the same frame picks with the new camera (round 9's rule)
+            if (_planet != null)
+            {
+                AdvancePlanetZoom(Time.unscaledDeltaTime); // round 24: the planet glide, a view
+                DrainPendingInward();                      // round 24 review (Codex 1): queued notches in, once back at x128
+            }
+            // Round 18 review: Esc and a right-click are ONE intent (drop the route; with an encounter open, withdraw). Pressed in the
+            // same frame they act once, so a withdrawal is never followed in that frame by a cancel of the route it handed back.
+            bool escPressed = keyboard != null && keyboard.escapeKey.wasPressedThisFrame;
+            bool rightPressed = mouse != null && mouse.rightButton.wasPressedThisFrame;
             if (keyboard != null)
             {
                 if (keyboard.cKey.wasPressedThisFrame) SetCutaway(NextCutDown(_cut));
                 if (keyboard.vKey.wasPressedThisFrame) SetCutaway(BrickWalkPicking.NoCut);
-                if (keyboard.spaceKey.wasPressedThisFrame) { _liveStalled = false; EndTurn(); }
-                if (keyboard.escapeKey.wasPressedThisFrame) CancelOrder("Esc");
+                if (EndTurnPressed(keyboard)) { _liveStalled = false; EndTurn(); } // round 19: Enter; Space is reserved (not read)
+                if (escPressed) CancelOrder(rightPressed ? "Esc and right-click" : "Esc");
+                if (_resumeRoute && ResumePressed(keyboard)) ResumeOrderByKey(); // round 21: G, read only with the resume route
                 if (keyboard.hKey.wasPressedThisFrame) ToggleHud(); // round 14: a view key: the panels off and on
                 if (keyboard.lKey.wasPressedThisFrame) ToggleMode(); // round 15 (Amendment 2): turn-based / live
             }
-            if (mouse != null && mouse.rightButton.wasPressedThisFrame) CancelOrder("right-click");
+            if (rightPressed && !escPressed) CancelOrder("right-click");
             if (HandleTurnInput(keyboard, mouse)) RefreshHud();
             if (EaseFocus(Time.unscaledDeltaTime)) RefreshHud(); // round 15: the focus settling on the ground after a pan
             // Round 14: a pointer outside the view (off the window) points at nothing.
             Vector2? pointer = mouse != null ? mouse.position.ReadValue() : (Vector2?)null;
             if (pointer.HasValue && !_cam.pixelRect.Contains(pointer.Value)) pointer = null;
+            if (BeyondBoard) pointer = null; // round 24: beyond x128 is a view: the pointer points at nothing
             if (IsOverview) OverviewHover(pointer);
             else
             {
@@ -1848,12 +2105,14 @@ namespace Magi.LedgeRPG
                 Hover(pointer.HasValue ? PickAt(pointer.Value) : null);
             }
             // Round 15: a left press during a middle-drag that turns the view, or straight after one, never commits a route.
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame && !DragBlocksClick(mouse)) Click();
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame && !DragBlocksClick(mouse) && !BeyondBoard) Click();
             TickAnimation();
             // Round 15 (Amendment 2): live mode walks an order on through its turn stops: in the frame the unit's walk ends with an
-            // order left, the next turn starts by itself (EndTurn, exactly Space's), so the walk does not pause at the stop.
-            if (BrickLive.ShouldAdvance(_mode, _walker.HasOrder, MarkerAnimating, _liveStalled)) LiveAdvance();
+            // order left, the next turn starts by itself (EndTurn(live: true)), so the walk does not pause at the stop.
+            // Round 18: and never while an encounter is open (the map is held until it closes).
+            if (BrickLive.ShouldAdvance(_mode, _walker.HasOrder, MarkerAnimating, _liveStalled) && !EncounterPaused) LiveAdvance();
             PositionLabels();
+            if (_planet != null) _planet.Tick(BeyondBoard); // round 24: after the camera has moved this frame
         }
 
         /// Round 12, VIEW: the wheel, inverted from the shared controller's mapping: up (away from you) zooms in to the
@@ -1880,17 +2139,35 @@ namespace Magi.LedgeRPG
             }
         }
 
-        /// Round 14, the player's explicit end of turn (Space): a new turn, latched at the time tier of the zoom on screen (its
-        /// movement is that tier's), then the committed route's next part is walked, animated, and the unit waits again. The
-        /// only refresh of movement; the only way an order moves on.
+        /// Round 14, the player's explicit end of turn (the end-turn key: Enter since round 19): a new turn, latched at the time tier
+        /// of the zoom on screen (its movement is that tier's), then the committed route's next part is walked, animated, and the
+        /// unit waits again. The only refresh of movement. live: live mode's own move-on (LiveAdvance).
         private void EndTurn(bool live = false)
         {
             if (RefusalFlashActive) EndRefusalFlash();
             int tier = NextTurnTier;
-            var step = _walker.AdvanceTurn(tier);
+            if (EncounterPaused)
+            {
+                // Round 18: an open encounter holds the map: the director refuses the end of turn (no new turn, nothing walks).
+                var held = _encounters.AdvanceTurn(tier, _mode);
+                LastMove = $"Held ({(live ? "live mode" : BrickControls.EndTurnKey)}): {_encounters.Open.RequestId} is open. {held.Note}. Nothing changed.";
+                RefreshHud();
+                return;
+            }
+            int raisedBefore = _encounters?.RequestsRaised ?? 0;
+            int turnBefore = _walker.Turn, leftBefore = _walker.RemainingTenths;
+            // Round 19 (D10 revisited): the player's end-turn key always ends the turn (AdvanceTurn): movement an encounter left in
+            // this turn is NOT spent first (it does not carry over either: a new turn's movement replaces it, as at any end of turn).
+            // Live mode's own move-on keeps round 18's WalkOn: that movement pays first, a new turn only when the next step does not
+            // fit. BrickControls.EndTurnSpendsMovementLeft = true puts the key back on WalkOn (round 18's feel).
+            bool walkOn = live || BrickControls.EndTurnSpendsMovementLeft;
+            var step = _encounters == null ? _walker.AdvanceTurn(tier)
+                     : walkOn ? _encounters.WalkOn(tier, _mode) : _encounters.AdvanceTurn(tier, _mode);
             LastOrderStep = step;
             LastPlan = null;
-            string turn = $"Turn {_walker.Turn} ({BrickScaleLadder.TimeTierText(tier)})." + (live ? " Live mode started it." : "");
+            string turn = _walker.Turn == turnBefore
+                ? $"Turn {_walker.Turn} goes on ({BrickTerrainCosts.Format(leftBefore)} was left)." + (live ? " Live mode walked on." : "")
+                : $"Turn {_walker.Turn} ({BrickScaleLadder.TimeTierText(tier)})." + (live ? " Live mode started it." : "");
             if (!step.Accepted) LastMove = $"{turn} No order: the unit stays on {_walker.Position}.";
             else
             {
@@ -1898,25 +2175,140 @@ namespace Magi.LedgeRPG
                 LastMove = $"{turn} Order: walked {step.StepsWalked} step{(step.StepsWalked == 1 ? "" : "s")} for {BrickTerrainCosts.Format(step.SpentTenths)}, " +
                            (step.Arrived ? $"arrived on {_walker.Position}." : $"stopped on {_walker.Position} ({step.Note}). {WalksOn()}");
             }
+            LastMove += EncounterRaisedNote(raisedBefore);
+            if (_returnFrame == Time.frameCount && _returnNote.Length > 0) LastMove = _returnNote + " " + LastMove; // round 18 review
             UpdatePreview(redraw: true); // re-planned with this turn's movement, path redrawn
             RedrawOrder();
             RefreshHud();
         }
 
-        /// Round 15: what moves a waiting order on, in the mode the player is in.
-        private string WalksOn() => _mode == MoveMode.Live ? "Live mode walks on." : "Space walks on.";
+        /// Round 21, the resume route's key (BrickControls.ResumeKey, G): resumes the kept order through the encounter director
+        /// (BrickEncounters.ResumeOrder). The route walks on in THIS turn with the movement left, and a contact it stops at is raised
+        /// exactly once. Never a new turn (the end-turn key does that) and never a new order (a click on the destination re-issues).
+        /// While an encounter is open the director refuses it, Held, like every map command. With nothing to resume, or when the next
+        /// step needs a new turn, the director refuses it and nothing changes.
+        private void ResumeOrderByKey()
+        {
+            if (RefusalFlashActive) EndRefusalFlash();
+            string key = BrickControls.ResumeKey;
+            if (EncounterPaused)
+            {
+                var held = _encounters.ResumeOrder(_mode);
+                LastMove = $"Held ({key}): {_encounters.Open.RequestId} is open. {held.Note}. Nothing changed.";
+                RefreshHud();
+                return;
+            }
+            int raisedBefore = _encounters.RequestsRaised;
+            var step = _encounters.ResumeOrder(_mode);
+            if (!step.Accepted)
+            {
+                LastMove = $"Resume ({key}) refused: {(step.Refusal != null ? step.Refusal.Reason : step.Note)}. Nothing changed." +
+                           (_walker.HasOrder ? $" {BrickControls.EndTurnKey} starts the next turn and walks on." : "");
+                RefreshHud();
+                return;
+            }
+            _liveStalled = false;
+            LastOrderStep = step;
+            LastPlan = null;
+            StartAnimation(step.Walked);
+            LastMove = $"Resumed the order ({key}) in turn {_walker.Turn}: walked {step.StepsWalked} step{(step.StepsWalked == 1 ? "" : "s")} " +
+                       $"for {BrickTerrainCosts.Format(step.SpentTenths)}, " +
+                       (step.Arrived ? $"arrived on {_walker.Position}." : $"stopped on {_walker.Position} ({step.Note}). {WalksOn()}") +
+                       EncounterRaisedNote(raisedBefore);
+            UpdatePreview(redraw: true);
+            RedrawOrder();
+            RefreshHud();
+        }
 
-        /// Round 15 (Amendment 2): live mode's end of turn: Space's own, started by itself; a turn that walked nothing stops it.
+        /// Round 18: a line for the HUD when the commit just made met an actor (empty otherwise).
+        private string EncounterRaisedNote(int raisedBefore)
+        {
+            if (_encounters == null || _encounters.RequestsRaised == raisedBefore || _encounters.Open == null) return "";
+            var open = _encounters.Open;
+            return $" {open.RequestId}: met the {_encounters.ActorById(open.Target)?.Name ?? open.Target.Value} - the map is held (see the banner).";
+        }
+
+        /// Round 18: Esc or a right-click while an encounter is open: the RPG's own way out. Nothing is won or lost; the map comes
+        /// back exactly as it was frozen (the unit's cell, the movement left this turn, the order).
+        private void WithdrawFromEncounter(string how)
+        {
+            var open = _encounters.Open;
+            var status = _encounters.Withdraw(_mode); // round 18 review: the return records the mode active now
+            _liveStalled = false;
+            LastMove = status == EncounterApplyStatus.Applied
+                ? $"Withdrew from {open.RequestId} ({how}): nothing won or lost. Back on the map as it was: {_encounters.LastReturn}." + ReturnHint()
+                : $"Withdraw ({how}) refused: {status}. Nothing changed.";
+            NoteReturn();
+            UpdatePreview(redraw: true);
+            RedrawOrder();
+            RefreshHud();
+        }
+
+        /// Round 18 review, round 19: what moves the handed-back route on, and with what movement. Turn-based, with movement left
+        /// that pays the next step: a click on the destination again walks on with it in this turn; the end-turn key ends the turn
+        /// instead (that movement is not spent).
+        private string ReturnHint()
+        {
+            if (!_walker.HasOrder) return "";
+            string left = BrickTerrainCosts.Format(_walker.RemainingTenths);
+            string key = BrickControls.EndTurnKey;
+            if (_walker.NextStepPayable)
+                return _mode == MoveMode.Live ? $" Live mode walks on now with the {left} left this turn."
+                     : BrickControls.EndTurnSpendsMovementLeft ? $" {key} walks on now with the {left} left this turn."
+                     : _resumeRoute // round 21: the resume route's key
+                         ? $" {BrickControls.ResumeKey} resumes the kept order with the {left} left this turn; {key} ends the turn instead (the {left} is not spent). A click on the destination re-issues it."
+                     : $" Click the destination again to walk on with the {left} left this turn; {key} ends the turn instead (the {left} is not spent).";
+            return _mode == MoveMode.Live ? " Live mode walks on from the next turn." : $" {key} starts the next turn and walks on.";
+        }
+
+        /// Round 18 review: a return's words are kept for the frame, so live mode walking on in that same frame adds to them.
+        private string _returnNote = "";
+        private int _returnFrame = -1;
+
+        private void NoteReturn()
+        {
+            _returnNote = LastMove;
+            _returnFrame = Time.frameCount;
+        }
+
+        /// Round 18: the way a result comes back to the map from an encounter port (none ships: no card-game entry can be called
+        /// yet). Applied exactly once to the open encounter; anything else (a duplicate, a late result, another request's) is
+        /// refused and changes nothing. No key or button calls it.
+        public EncounterApplyStatus DeliverEncounterResult(EncounterResult result)
+        {
+            if (_encounters == null || result == null) return EncounterApplyStatus.NothingOpen;
+            var status = _encounters.Apply(result, _mode); // round 18 review: the return records the mode active now
+            if (status == EncounterApplyStatus.Applied)
+            {
+                _liveStalled = false;
+                LastMove = $"Result for {result.RequestId} applied ({result.Kind}, {result.Outcome}). Back on the map as it was: {_encounters.LastReturn}." +
+                           ReturnHint();
+                NoteReturn();
+                UpdatePreview(redraw: true);
+                RedrawOrder();
+            }
+            else LastMove = $"Result for {result.RequestId} refused ({status}): nothing changed.";
+            RefreshHud();
+            return status;
+        }
+
+        /// Round 15: what moves a waiting order on, in the mode the player is in.
+        private string WalksOn() => _mode == MoveMode.Live ? "Live mode walks on." : $"{BrickControls.EndTurnKey} ends the turn and walks on.";
+
+        /// Round 15 (Amendment 2): live mode's end of turn, started by itself; a turn that walked nothing stops it. Round 18 review:
+        /// WalkOn (movement an encounter left in this turn pays first); otherwise exactly the end-turn key's new turn.
         private void LiveAdvance()
         {
-            LiveTurns++;
+            // Round 18 review: with movement an encounter left in this turn, live mode walks on in the same turn (no new turn).
+            if (_encounters != null && _walker.NextStepPayable) LiveResumes++;
+            else LiveTurns++;
             EndTurn(live: true);
             _liveStalled = BrickLive.Stalled(LastOrderStep, _walker.HasOrder);
         }
 
         /// Round 15 (Amendment 2): L switches turn-based and live. The switch itself changes nothing of the game: no step, no turn,
         /// no movement, the order and the walk under way untouched. In live mode a unit standing at a turn stop with an order left
-        /// walks on from the next frame; back in turn-based mode a walk under way finishes its leg and then waits for Space.
+        /// walks on from the next frame; back in turn-based mode a walk under way finishes its leg and then waits for the end-turn key.
         private void ToggleMode()
         {
             _mode = BrickLive.Toggle(_mode);
@@ -1924,15 +2316,16 @@ namespace Magi.LedgeRPG
             ModeSwitches++;
             LastMove = $"Mode: {(_mode == MoveMode.Live ? "live" : "turn-based")}. The unit is on {_walker.Position}, " +
                        $"{BrickTerrainCosts.Format(_walker.RemainingTenths)} left this turn" +
-                       (_walker.HasOrder ? $"; the order {(_mode == MoveMode.Live ? "walks on by itself" : "waits for Space at each stop")}." : ".");
+                       (_walker.HasOrder ? $"; the order {(_mode == MoveMode.Live ? "walks on by itself" : $"waits for {BrickControls.EndTurnKey} at each stop")}." : ".");
             RefreshHud();
         }
 
         /// Round 14: Esc or a right-click drops what is left of the committed route. Nothing is refunded or spent; the unit stays.
         private void CancelOrder(string how)
         {
+            if (EncounterPaused) { WithdrawFromEncounter(how); return; } // round 18: while an encounter is open, Esc withdraws
             _liveStalled = false;
-            if (!_walker.CancelOrder()) return;
+            if (!(_encounters != null ? _encounters.CancelOrder() : _walker.CancelOrder())) return;
             LastOrderStep = null; // a walk under way still finishes: the unit has already stopped where it ends
             LastMove = $"Order cancelled ({how}): the unit stays on {_walker.Position}, {BrickTerrainCosts.Format(_walker.RemainingTenths)} left this turn.";
             RedrawOrder();
@@ -2394,8 +2787,8 @@ namespace Magi.LedgeRPG
         /// MOVEMENT (round 12): a click on the unit's own cell selects or deselects it. Round 14 (owner: "if you click on a path
         /// that's three away ... it should move to the one by the end of this turn, and then the next turn it should move to the
         /// two"): with the unit selected, a click COMMITS the whole route to the destination the preview shows, at any step
-        /// (x1..x128), over budget or not: the unit walks this turn's part at once (animated) and waits; each Space walks the
-        /// next part. It replaces any earlier order, from where the unit stands, with what is left this turn. Only a destination
+        /// (x1..x128), over budget or not: the unit walks this turn's part at once (animated) and waits; each end of turn (the
+        /// end-turn key) walks the next part. It replaces any earlier order, from where the unit stands, with what is left this turn. Only a destination
         /// with no path (or none at all) is refused, and that changes nothing. Any click ends a running refusal flash first.
         private void Click()
         {
@@ -2404,6 +2797,16 @@ namespace Magi.LedgeRPG
             if (IsOverview) OverviewClicks++;
             if (OnUnit())
             {
+                if (EncounterPaused)
+                {
+                    // Round 19 review (Codex #2): while an encounter is open a click on the unit is held like any map click, so the
+                    // selection the hand-back relies on ("click the destination again" resumes) is not toggled away.
+                    LastPlan = null;
+                    var held = _encounters.Issue(_walker.Position, _mode);
+                    LastMove = $"Held (click on the unit): {_encounters.Open.RequestId} is open. {held.Note}. Nothing changed.";
+                    RefreshHud();
+                    return;
+                }
                 UnitSelected = !UnitSelected;
                 LastPlan = null;
                 LastMove = UnitSelected ? $"Unit selected on {_walker.Position}: click a hex to send it there."
@@ -2422,6 +2825,13 @@ namespace Magi.LedgeRPG
                 LastPlan = null;
                 LastMove = "No order: the unit is not selected (click it to select it).";
             }
+            else if (EncounterPaused)
+            {
+                // Round 18: an open encounter holds the map: the director refuses the order and nothing changes.
+                LastPlan = null;
+                var held = _encounters.Issue(HoverDestination ?? _walker.Position, _mode);
+                LastMove = $"Held (click): {_encounters.Open.RequestId} is open. {held.Note}. Nothing changed.";
+            }
             else if (!HoverDestination.HasValue)
             {
                 LastPlan = null;
@@ -2430,7 +2840,8 @@ namespace Magi.LedgeRPG
             }
             else
             {
-                var step = _walker.Issue(HoverDestination.Value);
+                int raisedBefore = _encounters?.RequestsRaised ?? 0;
+                var step = _encounters != null ? _encounters.Issue(HoverDestination.Value, _mode) : _walker.Issue(HoverDestination.Value);
                 var plan = step.Plan;
                 LastPlan = plan;
                 LastOrderStep = step;
@@ -2441,7 +2852,7 @@ namespace Magi.LedgeRPG
                     int turns = TurnForecast.For(_world, plan, ForecastAllowanceTenths).Turns;
                     LastMove = $"Order to {plan.To}: {plan.StepCount} step{(plan.StepCount == 1 ? "" : "s")}, {BrickTerrainCosts.Format(plan.CostTenths)} in all, " +
                                $"{turns} turn{(turns == 1 ? "" : "s")}. This turn: walked {step.StepsWalked} for {BrickTerrainCosts.Format(step.SpentTenths)}" +
-                               (step.Arrived ? ", arrived." : $", {step.Note}. {WalksOn()}");
+                               (step.Arrived ? ", arrived." : $", {step.Note}. {WalksOn()}") + EncounterRaisedNote(raisedBefore);
                 }
                 else
                 {
@@ -2603,6 +3014,46 @@ namespace Magi.LedgeRPG
             FitPanel(_hudHintPanel, _hudHint);
         }
 
+        /// Round 18: the encounter banner, bottom centre, on its own panel (only with the encounter slice). H does not hide it: an
+        /// open encounter and its way out must stay on screen with the info panels off.
+        public const float EncounterBannerWidth = 600f;
+        public const float EncounterBannerLeft = 232f; // pixels from the left: right of the H hint's box (16 + 200 + 16)
+
+        private void BuildEncounterBanner()
+        {
+            if (_encounters == null || _labelLayer == null) return;
+            var canvas = _labelLayer.parent;
+            // Round 18 review: bottom left, just right of the H hint, EncounterBannerWidth wide: at 1280 x 720 it clears the help panel
+            // (top right, down the right edge) and the hint.
+            var corner = Vector2.zero;
+            _encounterPanel = MakePanel(canvas, "BrickEncounterPanel", corner, new Vector2(EncounterBannerLeft - HudPanelPadding, 16f - HudPanelPadding));
+            _encounterText = MakeText(canvas, "BrickEncounterText", corner, new Vector2(EncounterBannerLeft, 16f),
+                                      new Vector2(EncounterBannerWidth, 20f), TextAnchor.LowerLeft, HorizontalWrapMode.Wrap);
+            RefreshEncounterBanner();
+        }
+
+        private void RefreshEncounterBanner()
+        {
+            if (_encounterText == null) return;
+            _encounterText.text = BrickEncounterText.Banner(_encounters);
+            var image = _encounterPanel.GetComponent<Image>();
+            if (image != null) image.color = EncounterPaused ? EncounterOpenPanelColor : HudPanelColor;
+            FitPanel(_encounterPanel, _encounterText);
+        }
+
+        /// Round 18: the encounter banner's rectangle on screen (pixels from the bottom left); empty without the slice.
+        public Rect EncounterBannerScreenRect()
+        {
+            if (_encounterPanel == null) return Rect.zero;
+            var canvas = _encounterPanel.GetComponentInParent<Canvas>();
+            var cam = canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            var corners = new Vector3[4];
+            _encounterPanel.GetWorldCorners(corners);
+            var a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+            var b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+            return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
+        }
+
         private static RectTransform MakePanel(Transform parent, string name, Vector2 corner, Vector2 offset)
         {
             var go = new GameObject(name);
@@ -2660,6 +3111,7 @@ namespace Magi.LedgeRPG
             // Round 14: the HUD panels count as taken, so a number or a place name is put beside them rather than under them.
             var taken = new List<Rect>(HudPanelScreenRects());
             if (_hudHintPanel != null) taken.Add(HudHintScreenRect()); // round 16: and the H hint
+            if (_encounterPanel != null) taken.Add(EncounterBannerScreenRect()); // round 18: and the encounter banner
             // Round 14 review (Codex 5, AGY 1): the unit's place label rides on the marker as drawn (walking or standing).
             if (_placeLabels.Count > 1 && _placeLabels[1].Wanted && _marker != null)
                 _placeLabels[1].World = _marker.transform.position + Vector3.up * (MarkerHeight * 0.5f * LegibilityScale(_visualStep));
@@ -2904,11 +3356,11 @@ namespace Magi.LedgeRPG
             ExtentText(LevelOf(cell.Scale).MembersOnBoard(cell).Count, BrickScales.ColumnsPerCell(cell.Scale));
 
         /// Round 14 (packet C.5): the four quantities, always apart. TIME: which turn, its tier and what a turn of it is (and the
-        /// tier Space would latch at this zoom). THIS TURN: the movement left now. The route's DISTANCE is on the route's line
+        /// tier the end-turn key would latch at this zoom). THIS TURN: the movement left now. The route's DISTANCE is on the route's line
         /// (PlanText). ZOOM: which binary step draws, and that drawing moves and spends nothing.
         public string TimeText() =>
             $"TIME: turn {_walker.Turn}, {TierText(_walker.TurnTier)}.\n" +
-            $"  Space starts turn {_walker.Turn + 1} at {TierText(NextTurnTier)} (this zoom's)." +
+            $"  {BrickControls.EndTurnKey} starts turn {_walker.Turn + 1} at {TierText(NextTurnTier)} (this zoom's)." +
             // Round 15 (owner: the jump in a turn's length "wasn't immediately clear"): said in so many words when it is coming.
             (NextTurnTier != _walker.TurnTier
                 ? $"\n  NOTE: this zoom is time tier {NextTurnTier}: from the next turn, a turn lasts " +
@@ -3036,7 +3488,13 @@ namespace Magi.LedgeRPG
             return $"ORDER (dashed teal): to {_walker.OrderDestination}, {_walker.OrderPath.Count - 1} steps left; turns from now: {sched}.\n" +
                    (_mode == MoveMode.Live
                        ? "  Live: it walks on by itself; Esc or right-click cancels it." // round 15 (Amendment 2)
-                       : "  Space walks the next part; Esc or right-click cancels it.");
+                       : _walker.NextStepPayable // round 18 review: an encounter stopped it with movement left this turn
+                           ? (BrickControls.EndTurnSpendsMovementLeft
+                               ? $"  {BrickControls.EndTurnKey} walks on now ({BrickTerrainCosts.Format(_walker.RemainingTenths)} left this turn); Esc or right-click cancels it."
+                               : _resumeRoute // round 21: the resume route's key
+                                   ? $"  {BrickControls.ResumeKey} resumes it now ({BrickTerrainCosts.Format(_walker.RemainingTenths)} left this turn; a click on the destination re-issues it); {BrickControls.EndTurnKey} ends the turn; Esc or right-click cancels it."
+                                   : $"  Click the destination to walk on now ({BrickTerrainCosts.Format(_walker.RemainingTenths)} left this turn); {BrickControls.EndTurnKey} ends the turn; Esc or right-click cancels it.")
+                           : $"  {BrickControls.EndTurnKey} walks the next part; Esc or right-click cancels it.");
         }
 
         private void RefreshHud()
@@ -3065,7 +3523,9 @@ namespace Magi.LedgeRPG
                 LadderText() + "\n" +
                 $"Movement a turn: tier 0 {BrickTerrainCosts.Format(BrickScaleLadder.TurnAllowanceTenths(0))}, tier 1 {BrickTerrainCosts.Format(BrickScaleLadder.TurnAllowanceTenths(1))}, " +
                 $"tier 2 {BrickTerrainCosts.Format(BrickScaleLadder.TurnAllowanceTenths(2))}\n" +
-                "  (provisional). Space: end the turn.\n" +
+                $"  (provisional). {BrickControls.EndTurnKey}: end the turn.\n" +
+                (_resumeRoute ? $"{BrickControls.ResumeKey}: resume the kept order with the movement left this turn.\n" : "") + // round 21
+                (_planet != null ? _planet.HudText(_planetZoom) + "\n" : "") + // round 24
                 "Views (cut, pan, turn, zoom) cost nothing.";
 
             var scale = ActiveScale;
@@ -3128,7 +3588,8 @@ namespace Magi.LedgeRPG
                         "Lines: thin = same floor, dashed = 1-cube step, heavy = no walking across.\n" +
                         "Click the purple unit to select it. Selected, the route to the hex you point at is drawn: white as " +
                         "far as this turn's movement goes, red beyond, numbered 1, 2, 3 where each turn's movement runs out. " +
-                        "A click commits it: the unit walks this turn's part and waits; Space walks the next.";
+                        $"A click commits it: the unit walks this turn's part and waits; {BrickControls.EndTurnKey} ends the turn and walks the next." +
+                        (BrickControls.ReservedKey.Length > 0 ? $" {BrickControls.ReservedKey} does nothing (kept free)." : "");
             else
                 intro = (scale == BrickScale.Parent
                             ? "PARENT SCALE: a hex stands for a cube of 2 x 2 x 2 chunks (4 cubes on a side). Black: its " +
@@ -3158,6 +3619,7 @@ namespace Magi.LedgeRPG
             FitPanel(_statusPanel, _status);
             FitPanel(_helpPanel, _help);
             FitPanel(_hudHintPanel, _hudHint); // round 16
+            RefreshEncounterBanner();          // round 18 (nothing without the slice)
         }
 
         /// A cell's name with its terrain, on the board, the ring or beyond.

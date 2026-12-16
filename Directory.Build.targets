@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Round 19 (D6): the three Unity plugin assemblies (LedgeRPG.Core, LedgeRPG.Lattice, LedgeRPG.Scaled: the projects that set
+    UnityPluginsPath and copy themselves into LedgeRPG/Assets/Plugins/LedgeRPG/) are built path-clean and deterministic. The
+    compiler maps the project's intermediate (obj) folder and the project folder to neutral roots, so no drive path is written
+    into the DLL (its PDB path becomes /_/obj/<project>/<project>.pdb) and the committed DLLs come out byte-identical wherever
+    the repository is cloned and built, with the same .NET SDK, in either output layout (the default obj\<config>\<tfm>\ or
+    dotnet's artifacts layout).
+
+    Set inside a target (not on the command line, where the comma between the two mappings splits the property): at
+    CoreCompile time IntermediateOutputPath is final. Other projects (the tests, the Adapter) are untouched: the target is
+    scoped by project name (round 19 review: a global -p:UnityPluginsPath=... override reaches every project in the build,
+    so that property alone is not a safe condition).
+    Round 35: LedgeRPG.Wheel (the Ledge Wheel layout, a fourth plugin assembly) joins them.
+  -->
+  <Target Name="LedgeRPGPluginPathMap" BeforeTargets="CoreCompile" Condition="'$(MSBuildProjectName)' == 'LedgeRPG.Core' Or '$(MSBuildProjectName)' == 'LedgeRPG.Lattice' Or '$(MSBuildProjectName)' == 'LedgeRPG.Scaled' Or '$(MSBuildProjectName)' == 'LedgeRPG.Wheel'">
+    <PropertyGroup>
+      <Deterministic>true</Deterministic>
+      <PathMap>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))=/_/obj/$(MSBuildProjectName)/,$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)'))=/_/$(MSBuildProjectName)/</PathMap>
+    </PropertyGroup>
+  </Target>
+</Project>

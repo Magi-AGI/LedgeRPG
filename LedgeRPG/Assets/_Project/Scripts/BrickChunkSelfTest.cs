@@ -64,6 +64,9 @@ namespace Magi.LedgeRPG
     [DefaultExecutionOrder(-10000)]
     public sealed class BrickChunkSelfTest : MonoBehaviour
     {
+        /// Round 19: the end-turn key's name (BrickControls.EndTurnKey: Enter), for the check labels and the report.
+        private static string EK => BrickControls.EndTurnKey;
+
         public const string FlagArg = "--brickchunk-selftest";
         public const string OutArg = "--brickchunk-selftest-out";
         public const string CaptureArg = "--brickchunk-selftest-capture";
@@ -173,7 +176,7 @@ namespace Magi.LedgeRPG
             public string frame = "";
         }
 
-        /// Round 14: one click or Space as the order saw it, and the marker's walk, frame by frame.
+        /// Round 14: one click or the end-turn key as the order saw it, and the marker's walk, frame by frame.
         [Serializable]
         private sealed class OrderRecord
         {
@@ -184,7 +187,7 @@ namespace Magi.LedgeRPG
             public float animSeconds;
         }
 
-        /// Round 14 correction pass: one leg of the three-turn probe (the click, or one Space), as the walker and the marker did it.
+        /// Round 14 correction pass: one leg of the three-turn probe (the click, or one end-turn press), as the walker and the marker did it.
         [Serializable]
         private sealed class ThreeTurnLeg
         {
@@ -194,7 +197,7 @@ namespace Magi.LedgeRPG
         }
 
         /// Round 14 correction pass (the owner's acceptance wording: "click a 3-turn destination once -> visibly animate segment to stop 1,
-        /// wait, next explicit advance -> stop 2; next -> stop 3, exactly once"): the click, the two Spaces, and what each walked.
+        /// wait, next explicit advance -> stop 2; next -> stop 3, exactly once"): the click, the two end-turn presses, and what each walked.
         [Serializable]
         private sealed class ThreeTurnRecord
         {
@@ -338,7 +341,9 @@ namespace Magi.LedgeRPG
         [Serializable]
         private sealed class Report
         {
-            public string schema = "brickchunk-selftest/13";
+            // Round 19: /14: the end-turn key is BrickControls.EndTurnKey (Enter), its order records are kind "end-turn" (were "space"),
+            // and every end of turn first presses the reserved key (Space) and checks it changed nothing.
+            public string schema = "brickchunk-selftest/14";
             public string result = "FAIL";
             public int exitCode = -1;
             public string failureReason = "";
@@ -369,16 +374,16 @@ namespace Magi.LedgeRPG
                 "Round 15: W/A/S/D pan the view's focus relative to the view (it then settles on the ground in the middle, the camera at the zoom " +
                 "pose's own offset from it); the middle-drag, Q/E and Page Up/Down turn and tilt round it; the wheel zooms over it (x128 to x1 and " +
                 "back over a 39-cube summit); F centres the unit as drawn; R is home; L switches turn-based (the default) and live (an order walks " +
-                "on through its turn stops, each stop starting the next turn as Space would), the same route walked both ways and switched " +
+                "on through its turn stops, each stop starting the next turn as " + EK + " would), the same route walked both ways and switched " +
                 "mid-route. Round 14: one click commits the whole route to a destination (over budget too); this turn's part is walked at once and each " +
-                "Space (a new turn at the time tier of the zoom on screen: 8.0, 16.0 or 128.0) walks the next; Esc or a right-click cancels. " +
-                "Correction pass: at x4 one click on a destination exactly three turns away, then two Spaces, walked to its three numbered " +
+                "" + EK + " (a new turn at the time tier of the zoom on screen: 8.0, 16.0 or 128.0) walks the next; Esc or a right-click cancels. " +
+                "Correction pass: at x4 one click on a destination exactly three turns away, then two " + EK + " presses, walked to its three numbered " +
                 "stops and arrived once (threeTurn); the hex identity probed at x8 as at x16 .. x128. " +
                 "Round 12's terms still hold for the pricing: a unit stands on whole cells; a " +
                 "click moves it along the cheapest walkable path to the cell (Scale0) or to the hex's centre (a coarse scale), each " +
                 "step charged the provisional rate of the cell stepped onto, one nominal step whether level or one cube up or down; " +
                 "one movement pool per turn, in tenths, spent step by step (a step is indivisible); only a destination with no path is refused; " +
-                "Space is the only refresh. Not modelled: distance within a cell, per-metre pricing. Checked directly: nothing snaps, " +
+                "" + EK + " is the only refresh. Not modelled: distance within a cell, per-metre pricing. Checked directly: nothing snaps, " +
                 "no view change (cut, turn, tilt, zoom) moves the unit or touches its movement, a refusal changes nothing, the preview " +
                 "is the plan a click carries out, and the HUD names both floors of a column.";
             public string flashCutProbe = "";
@@ -393,7 +398,7 @@ namespace Magi.LedgeRPG
             public List<LadderRecord> ladder = new List<LadderRecord>();
             public string timeTierTable = "";   // round 14: BrickScaleLadder.TimeTierTable(), logged
             public string boundaryProbe = "";   // round 14 B: the route across the old edge
-            public string threeTurnProbe = "";  // round 14 correction pass: one click, two Spaces, three numbered stops
+            public string threeTurnProbe = "";  // round 14 correction pass: one click, two end-turn presses, three numbered stops
             public ThreeTurnRecord threeTurn = new ThreeTurnRecord();
             public string worldNumbers = "";    // round 14: the world, the detail region, the start's spot timings
             public List<OrderRecord> orders = new List<OrderRecord>();
@@ -425,7 +430,7 @@ namespace Magi.LedgeRPG
             public string pointerPath =
                 "InputSystem.QueueStateEvent(virtual Mouse / Keyboard) -> Mouse.current / Keyboard.current -> " +
                 "BrickChunkBootstrap.Update (keys C/V -> cutaway; Camera.ScreenPointToRay -> BrickWalkPicking.Pick at Scale0, BrickScaleMesh.Pick at a coarse scale -> " +
-                "hover, preview (BrickWalker.Plan); click -> BrickWalker.TryMove; Space -> BrickWalker.EndTurn; wheel read here, inverted, " +
+                "hover, preview (BrickWalker.Plan); click -> BrickWalker.TryMove; " + EK + " -> BrickWalker.EndTurn; wheel read here, inverted, " +
                 "-> ScaleZoomController.SetScale)";
             public string hoverPlan = "";
             public int inputUpdatesInProbe;
@@ -525,14 +530,14 @@ namespace Magi.LedgeRPG
         /// The session (round 12, multi-step moves and a turn's movement): every action, in order (BrickMovementTests pins the
         /// same numbers), with the cutaway level to use (NoCut, or the layer to cut at), the frame to take afterwards, if any,
         /// and whether the flash-then-cut probe follows it. A move: the target clicked, whether it is made, its path's cost in
-        /// tenths and steps (a refusal names the same path's cost), the refusal's reason. EndTurn: Space, nothing clicked.
-        /// The turn's movement is 8.0; Space is the only refresh.
+        /// tenths and steps (a refusal names the same path's cost), the refusal's reason. EndTurn: the end-turn key, nothing clicked.
+        /// The turn's movement is 8.0; the end-turn key is the only refresh.
         private static readonly (WalkCell target, bool arrives, int cut, string frame, bool endTurn)[] Session =
         {
             (RoadSouth, true, 2, null, false),                                   // down into the sunken road: arrives at once
             (TunnelCell, true, 2, "step-tunnel", false),                         // into the tunnel: arrives at once, 5.0 left
             (Deck, false, BrickWalkPicking.NoCut, "order-deck", false),         // round by the ramp, 5.3 > 5.0: walks to stop 1 and waits
-            (default, true, BrickWalkPicking.NoCut, "order-deck-arrived", true), // Space: walks on to the deck, arrives exactly once
+            (default, true, BrickWalkPicking.NoCut, "order-deck-arrived", true), // the end-turn key: walks on to the deck, arrives exactly once
         };
 
         private IEnumerator Run()
@@ -661,8 +666,8 @@ namespace Magi.LedgeRPG
             if (!Guard(() => CheckCutaway(2), ExitCheckFailed)) yield break;
             if (render && !Guard(() => Capture("cutaway-f2", false, null, null, ScanScene), ExitCheckFailed)) yield break;
 
-            // The movement session (round 14: orders), every click and Space through production code, each checked against an
-            // independent walker given the same clicks and Spaces (the shadow), every part walked watched frame by frame.
+            // The movement session (round 14: orders), every click and the end-turn key through production code, each checked against an
+            // independent walker given the same clicks and end-turn presses (the shadow), every part walked watched frame by frame.
             for (int i = 0; i < Session.Length; i++)
             {
                 var s = Session[i];
@@ -717,7 +722,7 @@ namespace Magi.LedgeRPG
             if (_finished) yield break;
             yield return RouteProbe();     // round 13's numbered route; round 14: committed, cancelled, reissued, view-only inputs
             if (_finished) yield break;
-            yield return ThreeTurnProbe(); // round 14 correction pass: one click, two Spaces, the three numbered stops; then back
+            yield return ThreeTurnProbe(); // round 14 correction pass: one click, two end-turn presses, the three numbered stops; then back
             if (_finished) yield break;
             yield return ModeProbe();      // round 15 (Amendment 2): turn-based / live, the same route both ways, switches mid-route; then home
             if (_finished) yield break;
@@ -940,8 +945,8 @@ namespace Magi.LedgeRPG
             Check("HUD says column [1,2] has two floors", status.Contains("[1,2] has 2 cells: f1 and f5"), Shown(status));
             string help0 = _boot.HelpText.text ?? "";
             Check("round 12/14: the HUD says the wheel's direction (up in, down out), a turn's movement at each time tier (8.0, 16.0, 128.0, provisional) " +
-                  "and that Space ends the turn; and, for the unit, turn 1 at time tier 0 with 8.0 of 8.0 left, the zoom only drawing, selected",
-                status.Contains("Wheel: up zooms in, down zooms out.") && status.Contains("Movement a turn: tier 0 8.0, tier 1 16.0, tier 2 128.0\n  (provisional). Space: end the turn.") &&
+                  "and that " + EK + " ends the turn; and, for the unit, turn 1 at time tier 0 with 8.0 of 8.0 left, the zoom only drawing, selected",
+                status.Contains("Wheel: up zooms in, down zooms out.") && status.Contains("Movement a turn: tier 0 8.0, tier 1 16.0, tier 2 128.0\n  (provisional). " + EK + ": end the turn.") &&
                 help0.Contains("TIME: turn 1, time tier 0 (zooms x1-x8): a turn = 1 base turn (8.0 movement).") && help0.Contains("THIS TURN: 8.0 of 8.0 movement left.") &&
                 help0.Contains("ZOOM: visual step 0 = x1: drawing only (moves nothing, spends nothing).") && help0.Contains("Selected."),
                 Shown(status) + " | " + Excerpt(help0, "TIME"));
@@ -1580,7 +1585,7 @@ namespace Magi.LedgeRPG
 
         // ------------------------------------------------------------------ round 14: the shadow walker and the animation
 
-        /// An independent walker on its own world, given exactly the clicks (Issue), Spaces (AdvanceTurn at the tier of the step
+        /// An independent walker on its own world, given exactly the clicks (Issue), end-turn presses (AdvanceTurn at the tier of the step
         /// on screen) and cancels the session gives the demo: after each, the demo's unit must be exactly where it says.
         private BrickWalker _shadow;
 
@@ -1594,7 +1599,7 @@ namespace Magi.LedgeRPG
                         _boot.Turn == w.Turn && _boot.RemainingTenths == w.RemainingTenths && _boot.TurnTier == w.TurnTier &&
                         _boot.TurnAllowanceTenths == w.TurnAllowanceTenths && _boot.OrderPath.SequenceEqual(w.OrderPath) &&
                         _boot.OrdersArrived == w.OrdersArrived && _boot.OrdersIssued == w.OrdersIssued;
-            Check($"{label}: the unit is exactly where an independent walker given the same clicks and Spaces says (position, spent, steps, moves, " +
+            Check($"{label}: the unit is exactly where an independent walker given the same clicks and {EK} presses says (position, spent, steps, moves, " +
                   "turn, tier, movement left, the order's rest, orders issued and arrived)", same,
                   $"demo {Show(Triple())} tier {_boot.TurnTier}/{BrickTerrainCosts.Format(_boot.TurnAllowanceTenths)}, order {_boot.OrderPath.Count} cells, " +
                   $"arrived {_boot.OrdersArrived}; shadow ({w.Position}, spent {BrickTerrainCosts.Format(w.SpentTenths)}, {w.Steps} steps, {w.Moves} moves, turn {w.Turn}, " +
@@ -1792,7 +1797,7 @@ namespace Magi.LedgeRPG
                 string.Join("; ", labels.Select(l => $"'{l.Text}' on {Name(l.Cell)}")));
             string help = _boot.HelpText.text ?? "";
             Check($"{label}: the HUD names the order and how to go on or cancel it", help.Contains($"ORDER (dashed teal): to {path[end]}") &&
-                  help.Contains(_boot.Mode == MoveMode.Live ? "Live: it walks on by itself; Esc or right-click cancels it." : "Space walks the next part; Esc or right-click cancels it."),
+                  help.Contains(_boot.Mode == MoveMode.Live ? "Live: it walks on by itself; Esc or right-click cancels it." : "" + EK + " walks the next part; Esc or right-click cancels it."),
                   Excerpt(help, "ORDER"));
             return true;
         }
@@ -1842,7 +1847,7 @@ namespace Magi.LedgeRPG
 
         /// Round 14: a click through the real click path COMMITS the route the preview showed: the whole of it as an order,
         /// this turn's part walked now (to the forecast's first stop, never further, paid exactly that), the rest kept for the
-        /// next Spaces; an order that the turn pays whole arrives at once. The demo's unit is exactly where the shadow says.
+        /// next end-turn presses; an order that the turn pays whole arrives at once. The demo's unit is exactly where the shadow says.
         private bool CheckAttempt(AttemptState a)
         {
             string label = $"order {a.Index}: {a.Before.pos} -> {a.Target}";
@@ -1865,7 +1870,7 @@ namespace Magi.LedgeRPG
                 forecast.HasForecast && after.pos == stop1.Cell && walkedTenths == stop1.SpentTenths && after.remaining == a.Before.remaining - walkedTenths &&
                 after.turn == a.Before.turn && (forecast.Turns == 1 || walkedTenths < plan.CostTenths),
                 $"before {Show(a.Before)}, after {Show(after)}; forecast {forecast}");
-            Check($"{label}: {(a.ExpectArrive ? "arrived this turn, the order done" : "the rest of the route is kept as the order, waiting for Space")}",
+            Check($"{label}: {(a.ExpectArrive ? "arrived this turn, the order done" : "the rest of the route is kept as the order, waiting for " + EK)}",
                 a.ExpectArrive ? after.pos == a.Target && !_boot.HasOrder : _boot.HasOrder && Nullable.Equals(_boot.World.IsCell(a.Target) ? _boot.OrderPath.Last() : (WalkCell?)null, plan.To),
                 $"order {_boot.OrderPath.Count} cells; {(step != null ? step.ToString() : "no step")}");
             ShadowMatches(label);
@@ -1893,7 +1898,7 @@ namespace Magi.LedgeRPG
             return true;
         }
 
-        /// Round 14: Space, the player's explicit end of turn: a new turn LATCHED at the time tier of the step on screen (its
+        /// Round 14: the end-turn key, the player's explicit end of turn: a new turn LATCHED at the time tier of the step on screen (its
         /// movement that tier's), then the order's next part walked, animated, exactly once; the shadow does the same.
         private IEnumerator EndTurnStep(int index, string view, string frame = null)
         {
@@ -1901,14 +1906,35 @@ namespace Magi.LedgeRPG
             var before = Triple();
             int tier = BrickScaleLadder.TimeTierAt(_boot.VisualStep);
             bool hadOrder = _boot.HasOrder;
-            yield return PressKey(Key.Space);
+            // Round 19: the reserved key first (Space: kept free, read by nothing): pressed and held two frames, it changes nothing.
+            foreach (var reserved in BrickChunkBootstrap.ReservedKeys)
+            {
+                string moveBefore = _boot.LastMove;
+                var stepBefore = _boot.LastOrderStep;
+                int issued = _boot.OrdersIssued, cancelled = _boot.OrdersCancelled, switches = _boot.ModeSwitches;
+                var orderBefore = _boot.OrderPath.ToArray();
+                yield return PressKey(reserved);
+                if (_finished) yield break;
+                var mid = Triple();
+                Guard(() =>
+                {
+                    Check($"end turn ({index}): {reserved} (reserved, inert) changed nothing: no turn, no step, no movement, the order and the HUD's last line kept",
+                          mid.Equals(before) && _boot.LastMove == moveBefore && ReferenceEquals(_boot.LastOrderStep, stepBefore) &&
+                          _boot.OrdersIssued == issued && _boot.OrdersCancelled == cancelled && _boot.ModeSwitches == switches &&
+                          _boot.OrderPath.SequenceEqual(orderBefore),
+                          $"before {Show(before)}, after {Show(mid)}");
+                    return true;
+                }, ExitCheckFailed);
+                if (_finished) yield break;
+            }
+            yield return PressKey(BrickChunkBootstrap.EndTurnKeys[0]); // round 19: Enter (was Space)
             if (_finished) yield break;
             string orderDestination = _shadow.OrderDestination?.ToString() ?? "";
             var expect = _shadow.AdvanceTurn(tier);
             var rec = new OrderRecord
             {
                 label = $"end turn {index} at {BrickScaleLadder.VisualName(_boot.VisualStep)}", view = view.Length == 0 ? "Scale0, the round-8 view" : view,
-                kind = "space", from = before.pos.ToString(), destination = hadOrder ? orderDestination : "",
+                kind = "end-turn", from = before.pos.ToString(), destination = hadOrder ? orderDestination : "",
                 tier = tier, allowance = BrickScaleLadder.TurnAllowanceTenths(tier), before = Show(before),
             };
             yield return WatchAnimation(rec, frame, expect.StepsWalked > 0);
@@ -1918,7 +1944,7 @@ namespace Magi.LedgeRPG
                 var after = Triple();
                 string help = _boot.HelpText.text ?? "";
                 int allowance = BrickScaleLadder.TurnAllowanceTenths(tier);
-                Check($"end turn ({index}): Space ends the turn: turn {before.turn} -> {before.turn + 1}, latched at time tier {tier} (the zoom on screen): " +
+                Check($"end turn ({index}): {EK} ends the turn: turn {before.turn} -> {before.turn + 1}, latched at time tier {tier} (the zoom on screen): " +
                       $"{BrickTerrainCosts.Format(allowance)} movement, then the order's next part walked ({expect.StepsWalked} steps, {BrickTerrainCosts.Format(expect.SpentTenths)})",
                     after.turn == before.turn + 1 && _boot.TurnTier == tier && _boot.TurnAllowanceTenths == allowance &&
                     after.remaining == allowance - expect.SpentTenths && after.spent == before.spent + expect.SpentTenths,
@@ -1972,7 +1998,7 @@ namespace Magi.LedgeRPG
             _report.sessionSpentTenths = _boot.SpentTenths;
             _report.sessionSteps = _boot.Steps;
             _report.sessionDistinctCosts = string.Join(", ", new SortedSet<int>(orders.Select(st => st.actualTenths)).Select(BrickTerrainCosts.Format));
-            Check("the session: 3 clicks (2 orders arrived at once, 1 over budget walked to its first stop and waited), 1 Space that walked it on to the deck; " +
+            Check("the session: 3 clicks (2 orders arrived at once, 1 over budget walked to its first stop and waited), 1 " + EK + " press that walked it on to the deck; " +
                   "the unit on the deck, every order arrived exactly once, nothing waiting",
                 _report.steps.Count == 4 && orders.Count == 3 && _boot.MarkerCell == Deck && _boot.OrdersIssued == 3 && _boot.OrdersArrived == 3 && !_boot.HasOrder && _boot.Turn == 2,
                 $"{_report.steps.Count} actions; {Show(Triple())}; issued {_boot.OrdersIssued}, arrived {_boot.OrdersArrived}");
@@ -2331,7 +2357,7 @@ namespace Magi.LedgeRPG
         /// Round 13's numbered route, as round 14 has it (owner: "if you click on a path that's three away ... it should move to the
         /// one by the end of this turn, and then the next turn it should move to the two ... as long as you keep moving the turn
         /// forward"): previewed (white, red, numbered), COMMITTED by one click, waited on, left alone by every view-only input,
-        /// cancelled with Esc (budget exact), reissued, and walked a turn per Space until it arrives, exactly once.
+        /// cancelled with Esc (budget exact), reissued, and walked a turn per end-turn press until it arrives, exactly once.
         private IEnumerator RouteProbe()
         {
             _step = "route";
@@ -2371,13 +2397,13 @@ namespace Magi.LedgeRPG
             // 4. View-only inputs with the order waiting: none moves the unit, spends, or touches the order.
             yield return ViewOnlyInputs("route probe, an order waiting");
             if (_finished) yield break;
-            // 5. Esc cancels it; a Space then walks nothing; the turn's movement is what the walk left (nothing refunded).
+            // 5. Esc cancels it; an end-turn press then walks nothing; the turn's movement is what the walk left (nothing refunded).
             yield return EscCancel("route probe: Esc");
             if (_finished) yield break;
             if (_render && !Guard(() => Capture("order-cancelled-parent", true, null, null), ExitCheckFailed)) yield break;
             yield return EndTurnStep(303, "route probe, parent scale, after the cancel");
             if (_finished) yield break;
-            // 6. Reissued, and walked a turn per Space until it arrives, exactly once.
+            // 6. Reissued, and walked a turn per end-turn press until it arrives, exactly once.
             yield return PointAtDisplayed(road, "route probe, parent scale: pointing at [1,7] f1 again");
             if (_finished || !Guard(() => true, ExitCheckFailed)) yield break;
             var again = new AttemptState { Index = 304, Target = road, View = "route probe, parent scale", ExpectArrive = false,
@@ -2398,7 +2424,7 @@ namespace Magi.LedgeRPG
             if (_finished) yield break;
             Guard(() =>
             {
-                Check("route probe: the reissued order arrived exactly once, on [1,7] f1, after its Spaces; a further Space walked nothing",
+                Check("route probe: the reissued order arrived exactly once, on [1,7] f1, after its " + EK + " presses; a further " + EK + " press walked nothing",
                     _boot.MarkerCell == road && !_boot.HasOrder && _boot.OrdersArrived == arrivedBefore + 1, Show(Triple()));
                 return true;
             }, ExitCheckFailed);
@@ -2420,18 +2446,18 @@ namespace Magi.LedgeRPG
             _report.routeProbe =
                 "Scale0: the tunnel floor previewed (white this turn, red later, numbered). Parent scale: [1,7] f1 (P[0,3]'s centre), more than a turn " +
                 "away: one click committed it; the unit walked to stop 1 (watched frame by frame) and waited 1.2 s untouched; the wheel, Q/E, " +
-                "PgUp/PgDn, R, C and V changed nothing; Esc cancelled it (nothing refunded); Space walked nothing; reissued, it was walked a turn per " +
-                "Space and arrived exactly once; one more Space walked nothing. Deselected: no route. Every step matched the shadow walker.";
+                "PgUp/PgDn, R, C and V changed nothing; Esc cancelled it (nothing refunded); " + EK + " walked nothing; reissued, it was walked a turn per " +
+                "" + EK + " and arrived exactly once; one more " + EK + " press walked nothing. Deselected: no route. Every step matched the shadow walker.";
         }
 
         /// Round 14 correction pass, the owner's acceptance wording: "click a 3-turn destination once -> visibly animate segment to stop 1,
         /// wait, next explicit advance -> stop 2; next -> stop 3, exactly once". At x4, on a whole turn, ONE click on a destination
         /// whose forecast is exactly three turns (chosen from what this view shows: ThreeTurnDestination); the walk to stop 1
-        /// watched frame by frame and pictured at a quarter, a half and three quarters; a wait; ONE Space: the walk to stop 2,
-        /// watched and pictured; a wait; ONE Space: the walk to stop 3, the destination, where the order arrives. Checked: three
-        /// distinct stops, the forecast's own; every leg walked; the turn up by exactly one per Space and not at the click; the order
+        /// watched frame by frame and pictured at a quarter, a half and three quarters; a wait; ONE end-turn press: the walk to stop 2,
+        /// watched and pictured; a wait; ONE end-turn press: the walk to stop 3, the destination, where the order arrives. Checked: three
+        /// distinct stops, the forecast's own; every leg walked; the turn up by exactly one per end-turn press and not at the click; the order
         /// arriving exactly once, on the third leg only; each leg's in-between frames at distinct places. Then the unit walks back to
-        /// where it stood ([1,7] f1) and one Space starts a whole turn, so the probes after this one start exactly as before it
+        /// where it stood ([1,7] f1) and one end-turn press starts a whole turn, so the probes after this one start exactly as before it
         /// (only the turn numbers move on).
         private IEnumerator ThreeTurnProbe()
         {
@@ -2510,19 +2536,19 @@ namespace Magi.LedgeRPG
             if (_render && !Guard(() => Capture("three-turn-x4-stop1", true, null, null), ExitCheckFailed)) yield break;
             yield return NoAutoAdvance("three-turn probe: the order waits at stop 1", 1.2f);
             if (_finished) yield break;
-            // 2. ONE Space: the next turn; the walk to stop 2, watched and pictured; then it waits.
+            // 2. ONE end-turn press: the next turn; the walk to stop 2, watched and pictured; then it waits.
             var before2 = Triple();
             yield return EndTurnStep(331, "three-turn probe, x4", "three-turn-x4");
             if (_finished) yield break;
-            rec.legs.Add(Leg("Space 1", before2, _report.orders[_report.orders.Count - 1]));
+            rec.legs.Add(Leg("" + EK + " 1", before2, _report.orders[_report.orders.Count - 1]));
             if (_render && !Guard(() => Capture("three-turn-x4-stop2", true, null, null), ExitCheckFailed)) yield break;
             yield return NoAutoAdvance("three-turn probe: the order waits at stop 2", 1.2f);
             if (_finished) yield break;
-            // 3. ONE Space: the walk to stop 3, the destination; the order arrives.
+            // 3. ONE end-turn press: the walk to stop 3, the destination; the order arrives.
             var before3 = Triple();
             yield return EndTurnStep(332, "three-turn probe, x4", "three-turn-x4");
             if (_finished) yield break;
-            rec.legs.Add(Leg("Space 2", before3, _report.orders[_report.orders.Count - 1]));
+            rec.legs.Add(Leg("" + EK + " 2", before3, _report.orders[_report.orders.Count - 1]));
             if (_render && !Guard(() => Capture("three-turn-x4-arrived", true, null, null), ExitCheckFailed)) yield break;
             if (_render)
                 rec.stills = "brick-three-turn-x4-route-hud.png (the preview, numbered); brick-three-turn-x4-stop1-hud.png; brick-three-turn-x4-stop2-hud.png; " +
@@ -2539,14 +2565,14 @@ namespace Magi.LedgeRPG
                 bool distinct = three && new HashSet<string> { rec.from, legs[0].stop, legs[1].stop, legs[2].stop }.Count == 4;
                 bool asForecast = three && legs.Select(l => l.stop).SequenceEqual(stops) && legs[2].stop == target.ToString() && _boot.MarkerCell == target;
                 bool walked = three && legs.All(l => l.walkedSteps > 0);
-                Check($"three-turn probe: one click and two Spaces walked the unit to three distinct numbered stops, the forecast's own ({rec.stops}), every leg moving",
+                Check($"three-turn probe: one click and two {EK} presses walked the unit to three distinct numbered stops, the forecast's own ({rec.stops}), every leg moving",
                     three && distinct && asForecast && walked, shown);
                 bool once = three && !legs[0].arrived && !legs[1].arrived && legs[2].arrived && legs[0].hasOrderAfter && legs[1].hasOrderAfter && !legs[2].hasOrderAfter &&
                             legs[0].ordersArrivedAfter == arrivedBefore && legs[1].ordersArrivedAfter == arrivedBefore && legs[2].ordersArrivedAfter == arrivedBefore + 1;
                 Check("three-turn probe: the order arrived exactly once, on the third leg, and not before", once, shown);
                 bool turns = three && legs[0].turnAfter == legs[0].turnBefore && legs[1].turnAfter == legs[1].turnBefore + 1 &&
                              legs[2].turnAfter == legs[2].turnBefore + 1 && legs[2].turnAfter == rec.turnAtClick + 2;
-                Check("three-turn probe: the turn went up by exactly one at each Space and not at the click", turns, shown);
+                Check("three-turn probe: the turn went up by exactly one at each " + EK + " press and not at the click", turns, shown);
                 bool frames = three && legs.All(l => l.animDistinctInBetween >= 3 && (!_render || (l.picturesTaken == 3 && l.picturesBetweenAndApart)));
                 Check("three-turn probe: every leg was seen walking: at least three in-between frames at distinct places" +
                       (_render ? ", and three pictures each, strictly between the leg's start and stop and apart from each other" : ""), frames, shown);
@@ -2581,7 +2607,7 @@ namespace Magi.LedgeRPG
             if (_finished) yield break;
             if (!Guard(() =>
             {
-                Check($"three-turn probe: back on {home} after {spaces} Space(s), no order, and a whole turn ({BrickTerrainCosts.Format(_boot.TurnAllowanceTenths)}) at time tier 0",
+                Check($"three-turn probe: back on {home} after {spaces} {EK} press(es), no order, and a whole turn ({BrickTerrainCosts.Format(_boot.TurnAllowanceTenths)}) at time tier 0",
                     _boot.MarkerCell == home && !_boot.HasOrder && _boot.RemainingTenths == _boot.TurnAllowanceTenths && _boot.TurnTier == 0, Show(Triple()));
                 return true;
             }, ExitCheckFailed)) yield break;
@@ -2597,11 +2623,11 @@ namespace Magi.LedgeRPG
             _report.threeTurnProbe =
                 $"x4, on a whole turn ({BrickTerrainCosts.Format(rec.movementAtClickTenths)}): ONE click on {rec.destination}, more than a turn away, the forecast exactly " +
                 $"three turns ({rec.forecast}); the preview numbered {rec.previewLabels}. The click walked {lg[0].walkedSteps} steps to stop 1 {lg[0].stop} " +
-                $"(turn {lg[0].turnAfter}) and the order waited 1.2 s; Space 1 (turn {lg[1].turnAfter}) walked {lg[1].walkedSteps} steps to stop 2 {lg[1].stop} and it " +
-                $"waited 1.2 s; Space 2 (turn {lg[2].turnAfter}) walked {lg[2].walkedSteps} steps to stop 3 {lg[2].stop}, where the order arrived, exactly once. Each leg " +
+                $"(turn {lg[0].turnAfter}) and the order waited 1.2 s; {EK} 1 (turn {lg[1].turnAfter}) walked {lg[1].walkedSteps} steps to stop 2 {lg[1].stop} and it " +
+                $"waited 1.2 s; {EK} 2 (turn {lg[2].turnAfter}) walked {lg[2].walkedSteps} steps to stop 3 {lg[2].stop}, where the order arrived, exactly once. Each leg " +
                 $"was watched frame by frame ({lg[0].animDistinctInBetween}, {lg[1].animDistinctInBetween} and {lg[2].animDistinctInBetween} distinct in-between places)" +
                 (_render ? " and pictured at a quarter, a half and three quarters (brick-three-turn-x4-turnN-walk-1/2/3-hud.png)" : "") +
-                $". Every step matched the shadow walker. Then it walked back to {home} ({spaces} Space(s)) and one more Space started a whole turn.";
+                $". Every step matched the shadow walker. Then it walked back to {home} ({spaces} {EK} press(es)) and one more {EK} press started a whole turn.";
         }
 
         /// One leg of the three-turn probe as the walker and the marker did it; the pictures' marker places are those WatchAnimation took.
@@ -2771,7 +2797,7 @@ namespace Magi.LedgeRPG
         }
 
         /// Round 14 B (owner: "the one would just connect to the other"): at x4, a committed route from the board out across its old
-        /// edge into the ground round it, walked a turn per Space until it arrives; its step costs recorded; the seam pictured with no
+        /// edge into the ground round it, walked a turn per end-turn press until it arrives; its step costs recorded; the seam pictured with no
         /// highlight at x2, x4 and x8, oblique.
         private IEnumerator BoundaryProbe()
         {
@@ -2815,11 +2841,11 @@ namespace Magi.LedgeRPG
             Guard(() =>
             {
                 Check($"boundary probe: the route crossed the old edge (step {crossing + 1}: {(crossing >= 0 ? preview.Path[crossing] + " -> " + preview.Path[crossing + 1] : "none")}, " +
-                      $"a walk link like any other, {(crossing >= 0 ? BrickTerrainCosts.Format(costs[crossing]) : "-")}) and arrived on {preview.To} after {spaces} Space(s)",
+                      $"a walk link like any other, {(crossing >= 0 ? BrickTerrainCosts.Format(costs[crossing]) : "-")}) and arrived on {preview.To} after {spaces} {EK} press(es)",
                     crossing >= 0 && _boot.MarkerCell == preview.To && !_boot.HasOrder, Show(Triple()));
                 _report.boundaryProbe = $"x4: {preview.From} -> {preview.To}: {preview.StepCount} steps, {BrickTerrainCosts.Format(preview.CostTenths)}; step costs " +
                                         string.Join(" ", costs.Select(BrickTerrainCosts.Format)) + $"; crossed the old edge at step {crossing + 1} " +
-                                        $"({preview.Path[crossing]} -> {preview.Path[crossing + 1]}); every crossing: {string.Join("; ", crossings)}; arrived after {spaces} Space(s). " +
+                                        $"({preview.Path[crossing]} -> {preview.Path[crossing + 1]}); every crossing: {string.Join("; ", crossings)}; arrived after {spaces} {EK} press(es). " +
                                         $"Path: {string.Join(" ", preview.Path)}";
                 return true;
             }, ExitCheckFailed);
@@ -2862,7 +2888,7 @@ namespace Magi.LedgeRPG
         /// untouched by the notch. At x8..x128 (x8 since the correction pass): the hover at a hex's centre, just inside and outside its edges, on a slope, at a
         /// lattice offset and across the old board's edge resolves to the hex the drawn hit lies in, lights that one chunk's cube
         /// and outline, and sends the unit to its centre; also from an oblique pose. At x8..x128: two orders with the same unit,
-        /// each walked a turn per Space (the second, one hex east from a hex centre, is the measured rate). Back up to x1.
+        /// each walked a turn per end-turn press (the second, one hex east from a hex centre, is the measured rate). Back up to x1.
         private IEnumerator LadderProbe()
         {
             _step = "ladder";
@@ -2972,7 +2998,7 @@ namespace Magi.LedgeRPG
                     "x1, x2, x4: the detail grid (board and ring) and the far ground. x8 .. x128: the world sampled at the step's spacing, board and " +
                     "world alike, one grid of actionable hexes (each one chunk column). At x8 .. x128 the hover was probed at centres, edges, a slope, a " +
                     "lattice offset and across the old edge, and from an oblique pose. At x8 .. x128 the same unit took two orders a step, each walked a " +
-                    "turn per Space; the tier latched at each Space was the zoom's.";
+                    "turn per " + EK + " press; the tier latched at each " + EK + " press was the zoom's.";
                 return true;
             }, ExitCheckFailed);
         }
@@ -3327,8 +3353,8 @@ namespace Magi.LedgeRPG
         }
 
         /// Round 14 C: movement at step k with the same unit. Two orders: to the centre of the hex east of the one holding the unit,
-        /// then (the measured rate) one hex further east, from that centre: each committed by one click, walked a turn per Space (the
-        /// first Space here latches this step's tier) until it arrives exactly once. Every click and Space matched by the shadow.
+        /// then (the measured rate) one hex further east, from that centre: each committed by one click, walked a turn per end-turn press (the
+        /// first end-turn press here latches this step's tier) until it arrives exactly once. Every click and the end-turn key matched by the shadow.
         private IEnumerator MoveAtStep(int k)
         {
             for (int leg = 0; leg < 2; leg++)
@@ -3385,7 +3411,7 @@ namespace Magi.LedgeRPG
                 int tier = BrickScaleLadder.TimeTierAt(k);
                 Guard(() =>
                 {
-                    Check($"move at {BrickScaleLadder.VisualName(k)} ({leg + 1}): arrived exactly once on {plan.To} after {spaces} Space(s); this step's tier ({tier}) latched by the first",
+                    Check($"move at {BrickScaleLadder.VisualName(k)} ({leg + 1}): arrived exactly once on {plan.To} after {spaces} {EK} press(es); this step's tier ({tier}) latched by the first",
                         _boot.MarkerCell == plan.To && !_boot.HasOrder && (spaces == 0 || _boot.TurnTier == tier), $"{Show(Triple())}; tier {_boot.TurnTier}");
                     var unitLabel = _boot.PlaceLabelsShown.Count > 1 ? _boot.PlaceLabelsShown[1] : default;
                     var top = _boot.MarkerPosition + Vector3.up * (BrickChunkBootstrap.MarkerHeight * 0.5f * _boot.MarkerScale);
@@ -3686,7 +3712,7 @@ namespace Magi.LedgeRPG
         }
 
         /// Round 12's moves at every scale, as orders (round 14): the same targets through the real input path. Where round 12
-        /// refused a destination this turn could not pay for, the order now walks as far as the turn pays and the next Space
+        /// refused a destination this turn could not pay for, the order now walks as far as the turn pays and the next end-turn press
         /// finishes it. The destinations (each hex's centre, BrickCoarseMove) are round 12's pins; every walk is the shadow's.
         private IEnumerator MovesProbe()
         {
@@ -3756,11 +3782,11 @@ namespace Magi.LedgeRPG
                 Check("moves probe: every order arrived exactly once, the unit back on [2,0] f3, and the demo is where the shadow is",
                     _boot.MarkerCell == C(2, 0, 3) && !_boot.HasOrder && _boot.OrdersArrived == _shadow.OrdersArrived && ShadowMatches("moves probe, end"), Show(Triple()));
                 _report.movesProbe =
-                    "Space (a whole turn); a fine order [2,0] f3 -> [3,1] f3. Wheel down to the parent scale: P[1,1]'s centre [4,2] f3; P[0,1]'s deck; " +
-                    "back to [4,2] (round 12 refused it: too far this turn) now walks as far as the turn pays and waits; Space finishes it. Wheel down " +
+                    "" + EK + " (a whole turn); a fine order [2,0] f3 -> [3,1] f3. Wheel down to the parent scale: P[1,1]'s centre [4,2] f3; P[0,1]'s deck; " +
+                    "back to [4,2] (round 12 refused it: too far this turn) now walks as far as the turn pays and waits; " + EK + " finishes it. Wheel down " +
                     "to the grandparent scale: G[0,0]'s ground centre [2,1] f3, its deck, G[1,0]'s centre [6,1] f5, each an order, walked a turn at a " +
-                    "time. Wheel up twice to Scale0: the movement left is what the orders left; an order back to [2,0] f3, finished over the next Spaces. " +
-                    "Every click and Space matched the shadow walker; no zoom moved the unit or changed its movement.";
+                    "time. Wheel up twice to Scale0: the movement left is what the orders left; an order back to [2,0] f3, finished over the next " + EK + " presses. " +
+                    "Every click and " + EK + " matched the shadow walker; no zoom moved the unit or changed its movement.";
                 return true;
             }, ExitCheckFailed);
         }
@@ -4593,7 +4619,7 @@ namespace Magi.LedgeRPG
         }
 
         /// Round 15: hover a point, click it, and see the unit walk there: the click through the production path commits the route
-        /// from where the unit stands (checked as every order is: CheckAttempt), and a Space walks it if this turn had nothing left.
+        /// from where the unit stands (checked as every order is: CheckAttempt), and an end-turn press walks it if this turn had nothing left.
         private IEnumerator ClickThereAndWalk(Vector3 world, int index, string where, string frame)
         {
             yield return HoverAndCheckHex(world, $"pan probe, {where}, hovering the high point");
@@ -5238,7 +5264,7 @@ namespace Magi.LedgeRPG
             {
                 string hud = _boot.HelpText.text ?? "";
                 bool walkingOn = want == MoveMode.Live && order.Count >= 2 && !animating;
-                // In live mode with an order waiting at a stop, the next turn starts in the frame L is read (Space's own turn, checked
+                // In live mode with an order waiting at a stop, the next turn starts in the frame L is read (the end-turn key's own turn, checked
                 // by the caller); otherwise the switch changes nothing at all.
                 bool untouched = walkingOn || (sameFrame && Triple() == before && _boot.OrderPath.SequenceEqual(order) && _boot.TurnTier == tier &&
                                                _boot.TurnAllowanceTenths == allowance && _boot.OrdersArrived == arrived);
@@ -5297,7 +5323,7 @@ namespace Magi.LedgeRPG
             {
                 if (!ReferenceEquals(_boot.LastOrderStep, step))
                 {
-                    // A turn live mode started by itself: the same end of turn as Space, so the shadow takes one too.
+                    // A turn live mode started by itself: the same end of turn as the end-turn key, so the shadow takes one too.
                     Close();
                     step = _boot.LastOrderStep;
                     _shadow.AdvanceTurn(BrickScaleLadder.TimeTierAt(_boot.VisualStep));
@@ -5378,11 +5404,11 @@ namespace Magi.LedgeRPG
 
         /// Round 15 (Amendment 2: "the same multi-turn route walked in both modes ... Switch modes mid-route and back to manual"): run
         /// right after the three-turn probe, from home on a whole turn, at x4 a destination exactly three turns away: (1) turn-based:
-        /// one click and two Spaces, three stops, arrived once; (2) live: back home with one click and no Space (at x2, where home
-        /// is a click's own landing); (3) live: the SAME route again, one click, no Space, through the same stops, arrived once, the
+        /// one click and two end-turn presses, three stops, arrived once; (2) live: back home with one click and no end-turn press (at x2, where home
+        /// is a click's own landing); (3) live: the SAME route again, one click, no end-turn press, through the same stops, arrived once, the
         /// walk never pausing; (4) a new three-turn order, turn-based to its first stop, switched to live there (the next turn starts
-        /// by itself: Space's own, nothing more), switched back to turn-based in the middle of that leg (the walk finishes its leg and
-        /// waits), then one Space to arrive, exactly once; (5) live home again, then turn-based and a whole turn, so the probes after
+        /// by itself: the end-turn key's own, nothing more), switched back to turn-based in the middle of that leg (the walk finishes its leg and
+        /// waits), then one end-turn press to arrive, exactly once; (5) live home again, then turn-based and a whole turn, so the probes after
         /// this one start as they did before it. Position, route progress and movement are as the shadow walker says at every step;
         /// no switch refills anything.
         private IEnumerator ModeProbe()
@@ -5419,7 +5445,7 @@ namespace Magi.LedgeRPG
             rec.forecast = forecast.ToString();
             rec.notes.Add($"choice: {why}");
 
-            // (1) Turn-based: one click, two Spaces.
+            // (1) Turn-based: one click, two end-turn presses.
             _step = "mode-turn-based";
             yield return PointAtDisplayed(target, $"mode probe, x4: pointing at {target}");
             if (_finished || !Guard(() => true, ExitCheckFailed)) yield break;
@@ -5444,7 +5470,7 @@ namespace Magi.LedgeRPG
             rec.turnBasedSpentTenths = _boot.SpentTenths - spent0;
             if (!Guard(() =>
             {
-                Check("mode probe, turn-based: one click and two Spaces walked the three stops and arrived once (Space started each turn)",
+                Check("mode probe, turn-based: one click and two " + EK + " presses walked the three stops and arrived once (" + EK + " started each turn)",
                     _boot.MarkerCell == target && !_boot.HasOrder && _boot.OrdersArrived == arrived0 + 1 && _boot.Turn == turn0 + 2 &&
                     tbStops.SequenceEqual(forecast.Stops.Select(st => st.Cell.ToString())),
                     $"stops {rec.turnBasedStops}; forecast {forecast}; {GameText()}");
@@ -5452,7 +5478,7 @@ namespace Magi.LedgeRPG
                 return true;
             }, ExitCheckFailed)) yield break;
 
-            // (2) Live: back to the start, one click, no Space (at x2, where the start is a click's own landing).
+            // (2) Live: back to the start, one click, no end-turn press (at x2, where the start is a click's own landing).
             _step = "mode-live-back";
             yield return EndTurnStep(944, "mode probe, x4: a whole turn");
             if (_finished) yield break;
@@ -5466,7 +5492,7 @@ namespace Magi.LedgeRPG
             if (_finished) yield break;
             if (!Guard(() =>
             {
-                Check("mode probe, live: one click and no Space walked the unit back to the start through its turn stops, and the order arrived once",
+                Check("mode probe, live: one click and no " + EK + " press walked the unit back to the start through its turn stops, and the order arrived once",
                     _boot.MarkerCell == start && !_boot.HasOrder && _boot.OrdersArrived == arrived1 + 1 && rec.liveBack.Count >= 1 &&
                     _boot.Turn - turn1 == rec.liveBack.Count - 1 && _boot.LiveTurns - live1 == rec.liveBack.Count - 1 && rec.liveBack.All(l => l.steps > 0),
                     $"{rec.liveBack.Count} legs: {string.Join(" | ", rec.liveBack.Select(l => $"turn {l.turn}: {l.from} -> {l.stop}, {l.steps} steps"))}; {GameText()}");
@@ -5476,7 +5502,7 @@ namespace Magi.LedgeRPG
 
             // (3) Live: the SAME route again, from the same start on a whole turn, at x4.
             _step = "mode-live";
-            yield return EndTurnStep(945, "mode probe, x2: a whole turn (Space works in live mode too)");
+            yield return EndTurnStep(945, "mode probe, x2: a whole turn (" + EK + " works in live mode too)");
             if (_finished) yield break;
             yield return ZoomStep(-1f, ScaleLevel.Scale2, "mode probe: wheel down, out to x4");
             if (_finished) yield break;
@@ -5494,7 +5520,7 @@ namespace Magi.LedgeRPG
             rec.sameRoute = livePath.SequenceEqual(tbPath) && rec.liveStops == rec.turnBasedStops && rec.liveSpentTenths == rec.turnBasedSpentTenths;
             if (!Guard(() =>
             {
-                Check("mode probe, live: the same route as turn-based (same path, same three stops, same movement spent), walked with one click and no Space",
+                Check("mode probe, live: the same route as turn-based (same path, same three stops, same movement spent), walked with one click and no " + EK + " press",
                     rec.sameRoute && rec.live.Count == 3, $"path {Cells(livePath)} vs {Cells(tbPath)}; stops {rec.liveStops} vs {rec.turnBasedStops}; " +
                     $"spent {BrickTerrainCosts.Format(rec.liveSpentTenths)} vs {BrickTerrainCosts.Format(rec.turnBasedSpentTenths)}");
                 Check("mode probe, live: it walked straight through the turn stops: each of the two stops started the next turn by itself in the frame the walk " +
@@ -5558,7 +5584,7 @@ namespace Magi.LedgeRPG
                 }, ExitCheckFailed)) yield break;
             }
 
-            // (4) Switches mid-route: turn-based to stop 1, live from there, turn-based again mid-leg, Space to arrive.
+            // (4) Switches mid-route: turn-based to stop 1, live from there, turn-based again mid-leg, the end-turn key to arrive.
             _step = "mode-switch";
             yield return SwitchMode(MoveMode.TurnBased, "mode probe: back to turn-based with no order");
             if (_finished) yield break;
@@ -5584,7 +5610,7 @@ namespace Magi.LedgeRPG
             yield return PressKey(Key.F); // the unit in the middle, so the next leg is walked in view (a view: nothing else changes)
             yield return Park();
             if (_finished) yield break;
-            // At stop 1: L to live. The next turn starts by itself, Space's own: one turn, that tier's movement, the next leg walked.
+            // At stop 1: L to live. The next turn starts by itself, the end-turn key's own: one turn, that tier's movement, the next leg walked.
             var atStop1 = Triple();
             var order1 = _boot.OrderPath.ToList();
             yield return SwitchMode(MoveMode.Live, "mode probe, switches: at stop 1, to live");
@@ -5594,7 +5620,7 @@ namespace Magi.LedgeRPG
             {
                 var now = Triple();
                 int allowance = BrickScaleLadder.TurnAllowanceTenths(BrickScaleLadder.TimeTierAt(_boot.VisualStep));
-                Check("mode probe, switches: at stop 1 the switch to live started exactly one turn by itself (Space's own: that tier's movement, nothing more), and the " +
+                Check("mode probe, switches: at stop 1 the switch to live started exactly one turn by itself (" + EK + "'s own: that tier's movement, nothing more), and the " +
                       "next leg walked on from stop 1: no teleport, no second charge, no refill",
                     now.turn == atStop1.turn + 1 && now.spent == atStop1.spent + expect.SpentTenths && now.remaining == allowance - expect.SpentTenths &&
                     expect.StepsWalked > 0 && _boot.MarkerAnimating && _boot.AnimationPoints.Count > 0 &&
@@ -5628,8 +5654,8 @@ namespace Magi.LedgeRPG
             rec.switchSpentTenths = _boot.SpentTenths - spent3;
             if (!Guard(() =>
             {
-                Check("mode probe, switches: then one Space walked the last leg and the order arrived exactly once; the movement spent is the route's cost, " +
-                      "two turns passed (one started by live mode, one by Space)",
+                Check("mode probe, switches: then one " + EK + " press walked the last leg and the order arrived exactly once; the movement spent is the route's cost, " +
+                      "two turns passed (one started by live mode, one by " + EK + ")",
                     _boot.MarkerCell == target2 && !_boot.HasOrder && _boot.OrdersArrived == arrived3 + 1 && _boot.Turn == turn3 + 2 &&
                     plan2 != null && rec.switchSpentTenths == plan2.CostTenths,
                     $"{GameText()}; spent {BrickTerrainCosts.Format(rec.switchSpentTenths)} of the route's {(plan2 != null ? BrickTerrainCosts.Format(plan2.CostTenths) : "?")}");
@@ -5674,11 +5700,11 @@ namespace Magi.LedgeRPG
             }
             rec.pass = true;
             _report.modeProbe =
-                $"x4, from {rec.start} to {rec.target} (three turns: {rec.forecast}). Turn-based: one click and two Spaces, stops {rec.turnBasedStops}, arrived once. " +
-                $"Live: back to the start at x2 with one click and no Space ({rec.liveBack.Count} legs); then the same route at x4 with one click and no Space: stops " +
+                $"x4, from {rec.start} to {rec.target} (three turns: {rec.forecast}). Turn-based: one click and two {EK} presses, stops {rec.turnBasedStops}, arrived once. " +
+                $"Live: back to the start at x2 with one click and no {EK} press ({rec.liveBack.Count} legs); then the same route at x4 with one click and no {EK} press: stops " +
                 $"{rec.liveStops}, the same path and movement ({BrickTerrainCosts.Format(rec.liveSpentTenths)}), {rec.liveTurnsStarted} turns started by live mode, " +
                 $"{rec.pauseFrames} frames standing still with the order left, arrived once. Switches: to {rec.switchTarget}, turn-based to stop 1, live from there " +
-                "(one turn by itself, Space's own), turn-based again mid-leg (the walk finished its leg, then waited 1.2 s), one Space to arrive, exactly once; " +
+                "(one turn by itself, " + EK + "'s own), turn-based again mid-leg (the walk finished its leg, then waited 1.2 s), one " + EK + " press to arrive, exactly once; " +
                 $"spent {BrickTerrainCosts.Format(rec.switchSpentTenths)}, the route's cost. A right-click mid-leg cancelled a live order cleanly. Home again live ({homeLegs.Count} legs), then turn-based and a whole turn. " +
                 "The shadow walker agreed at every step.";
         }

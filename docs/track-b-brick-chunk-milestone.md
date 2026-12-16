@@ -93,10 +93,16 @@ dotnet test LedgeRPG.slnx "-p:UnityPluginsPath=$env:TEMP\ledgerpg-checks\plugins
 ```
 
 Why `-p:UnityPluginsPath`: after every build, `Core`, `Lattice` and `Scaled` copy their DLL
-into the committed `LedgeRPG/Assets/Plugins/LedgeRPG/`. A fresh build comes out
+into the committed `LedgeRPG/Assets/Plugins/LedgeRPG/`. At this milestone a fresh build came out
 byte-different from the committed copies, so a plain `dotnet test` would modify tracked
 files. Point the copy at a scratch folder, as above, unless you mean to update the committed
 plugins.
+
+Since round 19 those three builds are deterministic and path-mapped (`Directory.Build.targets`):
+no drive path is written into the DLLs, and with the same .NET SDK a build anywhere comes out
+byte-identical to the committed copies. The plugin `.pdb` files and their Unity `.meta` files are
+ignored (`.gitignore`). A different SDK can still produce different bytes, so the scratch folder
+stays the safe default.
 
 Results at this milestone:
 
@@ -113,7 +119,8 @@ Results at this milestone:
 |---|---|
 | Left click on the unit | select it, or deselect it |
 | Left click on a hex, unit selected | commit a route there (the order, drawn dashed teal). The unit walks this turn's part at once |
-| Space | end the turn: the unit walks the next part of its order |
+| Enter (or the keypad's Enter) | end the turn: a new turn starts and the unit walks the next part of its order. Round 19: was Space. The key is one switch, `BrickControls.EnterEndsTurn` |
+| Space | nothing: reserved, kept free for a possible jump or similar action |
 | L | switch between turn-based and live (live: the order walks on by itself, turn after turn) |
 | Esc, right click | cancel the order |
 | W / A / S / D | pan the view |

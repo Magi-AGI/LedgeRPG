@@ -149,6 +149,9 @@ dist/
 **/*.booproj
 **/*.svd
 **/*.pdb
+# Round 19 (D6): Unity makes a .meta for each plugin .pdb a local build copies in; the .pdb is ignored, so its .meta is too
+# (tracked, it was an orphan in every fresh clone).
+**/*.pdb.meta
 **/*.mdb
 **/*.opendb
 **/*.VC.db

@@ -58,17 +58,22 @@ namespace Magi.LedgeRPG
         public int CostTenths { get; }
         public BrickTerrainKind Terrain { get; }
         public string Reason { get; }
+        /// Round 19 (D1): which rule blocked it (meaningless for a Walk).
+        public WalkRefusalCode RefusalCode { get; }
 
-        private WalkLink(WalkCell from, WalkCell to, WalkLinkKind kind, int costTenths, BrickTerrainKind terrain, string reason)
+        private WalkLink(WalkCell from, WalkCell to, WalkLinkKind kind, int costTenths, BrickTerrainKind terrain, string reason, WalkRefusalCode code)
         {
-            From = from; To = to; Kind = kind; CostTenths = costTenths; Terrain = terrain; Reason = reason;
+            From = from; To = to; Kind = kind; CostTenths = costTenths; Terrain = terrain; Reason = reason; RefusalCode = code;
         }
 
         public static WalkLink Walk(WalkCell from, WalkCell to, BrickTerrainKind terrain, int costTenths) =>
-            new WalkLink(from, to, WalkLinkKind.Walk, costTenths, terrain, "");
+            new WalkLink(from, to, WalkLinkKind.Walk, costTenths, terrain, "", default);
 
-        public static WalkLink Blocked(WalkCell from, WalkCell to, string reason) =>
-            new WalkLink(from, to, WalkLinkKind.Blocked, 0, default, reason);
+        public static WalkLink Blocked(WalkCell from, WalkCell to, WalkRefusalCode code, string reason) =>
+            new WalkLink(from, to, WalkLinkKind.Blocked, 0, default, reason, code);
+
+        /// Round 19 (D1): the typed refusal of a Blocked link (null for a Walk).
+        public WalkRefusal Refusal => IsWalk ? null : new WalkRefusal(RefusalCode, Reason, $"{From} -> {To}");
 
         public bool IsWalk => Kind == WalkLinkKind.Walk;
         public double Cost => CostTenths / 10.0;
@@ -234,19 +239,20 @@ namespace Magi.LedgeRPG
         /// cost is the destination's terrain cost (BrickTerrainCosts). Everything else is Blocked, with a reason.
         public WalkLink Classify(WalkCell from, WalkCell to)
         {
-            if (!IsCell(from)) return WalkLink.Blocked(from, to, "the start is not a walkable cell");
-            if (!IsCell(to)) return WalkLink.Blocked(from, to, "not a walkable cell");
-            if (from == to) return WalkLink.Blocked(from, to, "already there");
+            if (!IsCell(from)) return WalkLink.Blocked(from, to, WalkRefusalCode.StartNotACell, "the start is not a walkable cell");
+            if (!IsCell(to)) return WalkLink.Blocked(from, to, WalkRefusalCode.NotACell, "not a walkable cell");
+            if (from == to) return WalkLink.Blocked(from, to, WalkRefusalCode.AlreadyThere, "already there");
             if (from.Column == to.Column)
-                return WalkLink.Blocked(from, to, "same column, other floor: solid between them");
+                return WalkLink.Blocked(from, to, WalkRefusalCode.SameColumn, "same column, other floor: solid between them");
             if (Array.IndexOf(BrickChunkLayout.Neighbours(from.Column), to.Column) < 0)
-                return WalkLink.Blocked(from, to, "not next to it");
+                return WalkLink.Blocked(from, to, WalkRefusalCode.NotAdjacent, "not next to it");
             int rise = to.Floor - from.Floor;
             if (Math.Abs(rise) > MaxStep)
-                return WalkLink.Blocked(from, to, rise > 0 ? $"{rise} cubes up: more than a step" : $"{-rise} cubes down: more than a step");
+                return rise > 0 ? WalkLink.Blocked(from, to, WalkRefusalCode.StepTooHigh, $"{rise} cubes up: more than a step")
+                                : WalkLink.Blocked(from, to, WalkRefusalCode.StepTooLow, $"{-rise} cubes down: more than a step");
             int top = Math.Max(from.Floor, to.Floor);
             if (!IsClear(from.Column, top) || !IsClear(to.Column, top))
-                return WalkLink.Blocked(from, to, "no headroom for the step");
+                return WalkLink.Blocked(from, to, WalkRefusalCode.NoHeadroom, "no headroom for the step");
             var terrain = TerrainOf(to);
             return WalkLink.Walk(from, to, terrain, BrickTerrainCosts.TenthsFor(terrain));
         }
@@ -348,6 +354,8 @@ namespace Magi.LedgeRPG
         NotACell,
         NoPath,
         TooFar,
+        /// Round 19 (D7): an encounter is open; the walker is held and nothing was planned or changed.
+        Held,
     }
 
     /// Round 12: a move planned from where the unit actually stands to a destination: the cheapest path over Walk
@@ -373,9 +381,40 @@ namespace Magi.LedgeRPG
         public bool CanMove => Kind == WalkPlanKind.Move;
         public int StepCount => Path.Count == 0 ? 0 : Path.Count - 1;
 
+        /// Round 19 (D1): the typed refusal this plan stands for (null for a Move). TooFar refuses a whole-or-nothing move
+        /// (TryMove); an order (Issue) accepts it and walks what this turn pays.
+        public WalkRefusal Refusal => Kind == WalkPlanKind.Move ? null : new WalkRefusal(RefusalCodeOf(Kind), Reason, To.ToString());
+
+        public static WalkRefusalCode RefusalCodeOf(WalkPlanKind kind)
+        {
+            switch (kind)
+            {
+                case WalkPlanKind.Here: return WalkRefusalCode.AlreadyThere;
+                case WalkPlanKind.NotACell: return WalkRefusalCode.NotACell;
+                case WalkPlanKind.NoPath: return WalkRefusalCode.NoPath;
+                case WalkPlanKind.TooFar: return WalkRefusalCode.TooFar;
+                case WalkPlanKind.Held: return WalkRefusalCode.Held;
+                default: throw new ArgumentOutOfRangeException(nameof(kind), kind, "a Move is not a refusal");
+            }
+        }
+
         public override string ToString() =>
             CanMove ? $"{From} -> {To}: {StepCount} step{(StepCount == 1 ? "" : "s")}, cost {BrickTerrainCosts.Format(CostTenths)} of {BrickTerrainCosts.Format(RemainingTenths)} left"
                     : $"{From} -> {To}: {Reason}";
+    }
+
+    /// Round 21 adjudication (Codex's D-B blocker): a read-only, live view of a list of cells. It offers count, index and
+    /// enumeration, and nothing else: no ICollection, IList or ICollection<T>. On .NET 10, ReadOnlyCollection<T>'s ICollection.SyncRoot
+    /// hands back the wrapped List<T> itself; through it a caller cleared an order an open encounter had frozen. Used for the
+    /// walker's kept route (BrickWalker.OrderPath) and for an encounter's frozen copy of it (EncounterResume.OrderPath).
+    internal sealed class ReadOnlyCells : IReadOnlyList<WalkCell>
+    {
+        private readonly IList<WalkCell> _cells;
+        internal ReadOnlyCells(IList<WalkCell> cells) { _cells = cells ?? throw new ArgumentNullException(nameof(cells)); }
+        public int Count => _cells.Count;
+        public WalkCell this[int index] => _cells[index];
+        public IEnumerator<WalkCell> GetEnumerator() => _cells.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// The unit. A2 (HANDOFF...:294, :298-305) asks that a move be priced on the actual path walked, from the
@@ -411,12 +450,15 @@ namespace Magi.LedgeRPG
 
         private readonly IWalkWorld _world;
         private PathTree _tree;
-        private List<WalkCell> _order = new List<WalkCell>();
+        /// Round 21 (D7 hardening): never reassigned, so OrderPath's read-only view of it stays the walker's own, live.
+        private readonly List<WalkCell> _order = new List<WalkCell>();
+        private readonly IReadOnlyList<WalkCell> _orderView;
 
         public BrickWalker(IWalkWorld world, WalkCell start)
         {
             _world = world ?? throw new ArgumentNullException(nameof(world));
             if (!world.IsCell(start)) throw new ArgumentException("the start must be a walkable cell", nameof(start));
+            _orderView = new ReadOnlyCells(_order);
             Position = start;
             TurnTier = 0;
             TurnAllowanceTenths = AllowanceTenths;
@@ -446,16 +488,40 @@ namespace Magi.LedgeRPG
         /// What stepping to a neighbouring cell would do, without doing it (round 8's single link).
         public WalkLink Preview(WalkCell target) => _world.Classify(Position, target);
 
+        /// Round 19 (D1, D7): why the last mutating call (TryStep, TryMove, EndTurn, Issue, ContinueOrder, AdvanceTurn, WalkOn,
+        /// ResumeOrder, CancelOrder) was refused; null when it did what it does. Typed and local to this demo. EndTurn reports
+        /// here and returns it; CancelOrder keeps its bool for its callers and reports here.
+        public WalkRefusal LastRefusal { get; private set; }
+
+        /// Round 19 (D7): an encounter is open (the step gate holds the walker): every mutating call is refused before it
+        /// touches anything, the gate included (no reentrancy), and the walker stays exactly as it was frozen.
+        public bool IsHeld => StepGate != null && StepGate.HoldsWalker;
+
+        private WalkRefusal Hold(string subject) => LastRefusal = new WalkRefusal(WalkRefusalCode.Held, StepGate.HoldNote, subject);
+
+        private OrderStep HeldStep(string subject)
+        {
+            var held = Hold(subject);
+            return new OrderStep(null, new[] { Position }, 0, false, false, held.Reason, held);
+        }
+
         /// Round 8's single step, now paid from this turn's movement: commits a Walk link the pool pays for, or does
         /// nothing at all. Either way returns the link (a step the pool cannot pay for comes back Blocked).
         public WalkLink TryStep(WalkCell target)
         {
+            if (IsHeld) return WalkLink.Blocked(Position, target, WalkRefusalCode.Held, Hold($"step to {target}").Reason);
             var link = _world.Classify(Position, target);
-            if (!link.IsWalk) return link;
+            if (!link.IsWalk) { LastRefusal = link.Refusal; return link; }
             if (link.CostTenths > RemainingTenths)
-                return WalkLink.Blocked(Position, target, $"not enough movement left: needs {BrickTerrainCosts.Format(link.CostTenths)}, {BrickTerrainCosts.Format(RemainingTenths)} left");
+            {
+                var poor = WalkLink.Blocked(Position, target, WalkRefusalCode.NotEnoughMovement,
+                    $"not enough movement left: needs {BrickTerrainCosts.Format(link.CostTenths)}, {BrickTerrainCosts.Format(RemainingTenths)} left");
+                LastRefusal = poor.Refusal;
+                return poor;
+            }
             _order.Clear();
             Commit(target, link.CostTenths, 1);
+            LastRefusal = null;
             return link;
         }
 
@@ -477,31 +543,41 @@ namespace Magi.LedgeRPG
         /// Round 12: makes the planned move whole, or does nothing at all. Either way returns the plan.
         public WalkPlan TryMove(WalkCell destination)
         {
+            if (IsHeld)
+                return new WalkPlan(Position, destination, WalkPlanKind.Held, Array.Empty<WalkCell>(), -1, RemainingTenths, Hold($"move to {destination}").Reason);
             var plan = Plan(destination);
             if (plan.CanMove)
             {
                 _order.Clear();
                 Commit(destination, plan.CostTenths, plan.StepCount);
             }
+            LastRefusal = plan.Refusal;
             return plan;
         }
 
         /// Round 12: the only refresh: a new turn, with the turn's whole movement again, at the same time tier. The unit stays.
-        public void EndTurn() => EndTurn(TurnTier);
+        /// Round 19 (D7): refused while held (returns the refusal; null when the turn started).
+        public WalkRefusal EndTurn() => EndTurn(TurnTier);
 
         /// Round 14: a new turn at a tier, latched for that whole turn: its allowance is the movement it gives. The unit stays.
-        public void EndTurn(int nextTier)
+        public WalkRefusal EndTurn(int nextTier)
         {
+            if (IsHeld) return Hold("end of turn");
             Turn++;
             TurnTier = nextTier;
             TurnAllowanceTenths = BrickScaleLadder.TurnAllowanceTenths(nextTier);
             RemainingTenths = TurnAllowanceTenths;
+            LastRefusal = null;
+            return null;
         }
 
         // ------------------------------------------------------------------ round 14: orders
 
-        /// The rest of the committed route, from where the unit stands to its destination (empty when there is none).
-        public IReadOnlyList<WalkCell> OrderPath => _order;
+        /// The rest of the committed route, from where the unit stands to its destination (empty when there is none). Round 21 (D7
+        /// hardening, round 19 review): a read-only view of the walker's own route, live as the walker moves it on. Round 21
+        /// adjudication: a ReadOnlyCells, so no interface leads back to the List (not even ICollection.SyncRoot). A caller cannot change
+        /// the route behind the walker, including while an open encounter holds it.
+        public IReadOnlyList<WalkCell> OrderPath => _orderView;
         public bool HasOrder => _order.Count >= 2;
         public WalkCell? OrderDestination => HasOrder ? _order[_order.Count - 1] : (WalkCell?)null;
         public int OrdersIssued { get; private set; }
@@ -512,26 +588,59 @@ namespace Magi.LedgeRPG
         /// destination with no path (or the unit's own cell, or not a cell) is refused and changes nothing, an order included.
         public OrderStep Issue(WalkCell destination)
         {
+            if (IsHeld)
+            {
+                var held = Hold($"order to {destination}");
+                return new OrderStep(new WalkPlan(Position, destination, WalkPlanKind.Held, Array.Empty<WalkCell>(), -1, RemainingTenths, held.Reason),
+                                     new[] { Position }, 0, false, false, held.Reason, held);
+            }
             var plan = Plan(destination);
             if (plan.Kind != WalkPlanKind.Move && plan.Kind != WalkPlanKind.TooFar)
-                return new OrderStep(plan, new[] { Position }, 0, false, false, plan.Reason);
-            _order = new List<WalkCell>(plan.Path);
+            {
+                LastRefusal = plan.Refusal;
+                return new OrderStep(plan, new[] { Position }, 0, false, false, plan.Reason, plan.Refusal);
+            }
+            _order.Clear();
+            _order.AddRange(plan.Path);
             OrdersIssued++;
             var walked = ContinueOrder();
             return new OrderStep(plan, walked.Walked, walked.SpentTenths, walked.Arrived, true, walked.Note);
         }
 
+        /// Round 18: what else can end an order's walk (the encounter slice's director, BrickEncounters); null: only the turn's
+        /// movement and the route's end do. Asked once per step this order commits, never by a preview.
+        public IWalkStepGate StepGate
+        {
+            get => _stepGate;
+            set
+            {
+                // Round 19 (D7): swapping out a gate that holds the walker would be a way round the hold.
+                if (_stepGate != null && _stepGate.HoldsWalker && !ReferenceEquals(value, _stepGate))
+                    throw new InvalidOperationException("the walker is held (an encounter is open): its step gate cannot be swapped");
+                _stepGate = value;
+            }
+        }
+        private IWalkStepGate _stepGate;
+
         /// Walks the committed route as far as this turn's movement pays: step by step, each at its real cost (the Walk link
-        /// stepped over), a step indivisible; stops when the next step does not fit or the destination is reached.
+        /// stepped over), a step indivisible; stops when the next step does not fit or the destination is reached. Round 18: or
+        /// when the step gate stops it after a step (that step is walked and paid; the rest of the route is kept).
         public OrderStep ContinueOrder()
         {
-            if (!HasOrder) return new OrderStep(null, new[] { Position }, 0, false, false, "no order");
+            if (IsHeld) return HeldStep("the order");
+            if (!HasOrder)
+            {
+                LastRefusal = new WalkRefusal(WalkRefusalCode.NoOrder, "no order", "the order");
+                return new OrderStep(null, new[] { Position }, 0, false, false, "no order", LastRefusal);
+            }
             var costs = TurnForecast.StepCostsOf(_world, _order);
             int i = 0, spent = 0;
+            bool gated = false;
             while (i < costs.Length && costs[i] <= RemainingTenths - spent)
             {
                 spent += costs[i];
                 i++;
+                if (StepGate != null && StepGate.StopsAfterStepOnto(_order[i])) { gated = true; break; }
             }
             var walked = _order.GetRange(0, i + 1);
             if (i > 0) Commit(_order[i], spent, i);
@@ -542,24 +651,73 @@ namespace Magi.LedgeRPG
                 OrdersArrived++;
             }
             else _order.RemoveRange(0, i);
-            string note = arrived ? "arrived" : i == 0 ? $"waits: the next step costs {BrickTerrainCosts.Format(costs[0])}, {BrickTerrainCosts.Format(RemainingTenths)} left"
-                                                     : $"stopped: the next step costs {BrickTerrainCosts.Format(costs[i])}, {BrickTerrainCosts.Format(RemainingTenths)} left";
+            string note = arrived ? (gated ? $"arrived; {StepGate.StopNote}" : "arrived")
+                        : gated ? $"stopped: {StepGate.StopNote}"
+                        : i == 0 ? $"waits: the next step costs {BrickTerrainCosts.Format(costs[0])}, {BrickTerrainCosts.Format(RemainingTenths)} left"
+                                 : $"stopped: the next step costs {BrickTerrainCosts.Format(costs[i])}, {BrickTerrainCosts.Format(RemainingTenths)} left";
+            LastRefusal = null;
             return new OrderStep(null, walked, spent, arrived, true, note);
         }
 
-        /// The player's explicit end of turn: a new turn at the latched tier, then the next part of the order, if any.
+        /// The player's explicit end of turn: a new turn at the latched tier, then the next part of the order, if any. The turn
+        /// always starts (unless held); with no order the returned step reports NoOrder for the order's part.
         public OrderStep AdvanceTurn(int nextTier)
         {
+            if (IsHeld) return HeldStep("end of turn");
             EndTurn(nextTier);
+            return ContinueOrder();
+        }
+
+        /// Round 18 review: whether the order's next step can be paid from this turn's movement now. Never true after a plain
+        /// ContinueOrder (it walks as far as the turn pays); true when the step gate stopped the order mid-turn (an encounter)
+        /// with movement left that still pays the next step.
+        public bool NextStepPayable =>
+            HasOrder && TurnForecast.StepCostsOf(_world, _order.GetRange(0, 2))[0] <= RemainingTenths;
+
+        /// Round 18 review, round 19: live mode's own move-on. What is left of this turn's movement pays first: an order the step
+        /// gate stopped mid-turn walks on in the same turn (ResumeOrder). Only when the next step does not fit, or there is no
+        /// order, does a new turn start (AdvanceTurn). Without a gate stop this is exactly AdvanceTurn, because after any other
+        /// commit the next step never fits. NOT the player's end-of-turn key: that is AdvanceTurn, always a new turn (round 19).
+        public OrderStep WalkOn(int nextTier)
+        {
+            if (IsHeld) return HeldStep("move on");
+            return NextStepPayable ? ContinueOrder() : AdvanceTurn(nextTier);
+        }
+
+        /// Round 19: resume, not end the turn. Walks the kept route on in THIS turn with the movement left (an order the step gate
+        /// stopped mid-turn). Refused, changing nothing, when there is no order or its next step does not fit this turn (that
+        /// needs a new turn: AdvanceTurn). With the encounter slice on, call BrickEncounters.ResumeOrder(MoveMode) instead (round
+        /// 20): a direct call here bypasses the director, which then cannot raise a contact this walk stops at.
+        public OrderStep ResumeOrder()
+        {
+            if (IsHeld) return HeldStep("resume");
+            if (!HasOrder)
+            {
+                LastRefusal = new WalkRefusal(WalkRefusalCode.NoOrder, "no order to resume", "the order");
+                return new OrderStep(null, new[] { Position }, 0, false, false, LastRefusal.Reason, LastRefusal);
+            }
+            if (!NextStepPayable)
+            {
+                int next = TurnForecast.StepCostsOf(_world, _order.GetRange(0, 2))[0];
+                LastRefusal = new WalkRefusal(WalkRefusalCode.NeedsNewTurn,
+                    $"the next step costs {BrickTerrainCosts.Format(next)}, {BrickTerrainCosts.Format(RemainingTenths)} left: it needs a new turn", "the order");
+                return new OrderStep(null, new[] { Position }, 0, false, false, LastRefusal.Reason, LastRefusal);
+            }
             return ContinueOrder();
         }
 
         /// Drops what is left of the order. Nothing is refunded and nothing is spent; the unit stays.
         public bool CancelOrder()
         {
-            if (!HasOrder) return false;
+            if (IsHeld) { Hold("cancel"); return false; }
+            if (!HasOrder)
+            {
+                LastRefusal = new WalkRefusal(WalkRefusalCode.NoOrder, "no order to cancel", "the order");
+                return false;
+            }
             _order.Clear();
             OrdersCancelled++;
+            LastRefusal = null;
             return true;
         }
 
@@ -574,14 +732,98 @@ namespace Magi.LedgeRPG
         }
     }
 
+    /// Round 18: what can end an order's walk where it is (the encounter slice: meeting another actor). Asked once for each step
+    /// an order commits (ContinueOrder, so Issue and AdvanceTurn), in order, with the cell the step ends on; true ends that part
+    /// of the order there: the step is walked and paid, the rest of the route is kept. Previews (Preview, Plan, TurnForecast)
+    /// never ask it. TryStep and TryMove, the earlier single commits the demo no longer calls, do not ask it either.
+    public interface IWalkStepGate
+    {
+        bool StopsAfterStepOnto(WalkCell cell);
+        /// Why the last stop was made, for the order's note.
+        string StopNote { get; }
+        /// Round 19 (D7): true while the walker must not change at all (an encounter is open). Every mutating walker call is then
+        /// refused with WalkRefusalCode.Held before it touches anything, this gate included.
+        bool HoldsWalker { get; }
+        /// Why the walker is held, for the refusal.
+        string HoldNote { get; }
+    }
+
+    /// Round 19 (D1): which rule refused a walk command. Local to this demo (the RPG lane's own callers: the HUD, the encounter
+    /// director, tests); not a shared cross-lane contract.
+    public enum WalkRefusalCode
+    {
+        StartNotACell,
+        NotACell,
+        AlreadyThere,
+        SameColumn,
+        NotAdjacent,
+        StepTooHigh,
+        StepTooLow,
+        NoHeadroom,
+        NotEnoughMovement,
+        NoPath,
+        TooFar,
+        NoOrder,
+        /// ResumeOrder: the next step does not fit this turn; it needs a new turn.
+        NeedsNewTurn,
+        /// An encounter is open: the walker is held (D7).
+        Held,
+    }
+
+    /// Round 19 (D1): a refused walk command, typed: the rule (Code), the words the HUD shows (Reason) and what it was about.
+    public sealed class WalkRefusal
+    {
+        public WalkRefusal(WalkRefusalCode code, string reason, string subject)
+        {
+            Code = code;
+            // Never empty: a caller that gave no words still gets the rule's name (the .NET tests pin that every path gives words).
+            Reason = string.IsNullOrWhiteSpace(reason) ? code.ToString() : reason;
+            Subject = subject ?? "";
+        }
+
+        public WalkRefusalCode Code { get; }
+        public string Reason { get; }
+        public string Subject { get; }
+        public override string ToString() => $"{Code}: {Reason} ({Subject})";
+    }
+
+    /// Round 19 (owner: "make enter the enter key, leave space for a potential jump"): the brick demo's end-turn key in ONE place.
+    /// A baseline experiment the owner expects to iterate on, so both choices are one switch each, here (no rebinding menu or
+    /// settings):
+    ///  - EnterEndsTurn: true = Enter (and the keypad's Enter) ends the turn and Space is reserved and inert (nothing reads it);
+    ///    false = Space ends the turn again, as through round 18. The Unity input reads BrickChunkBootstrap.EndTurnKeys /
+    ///    ReservedKeys, derived from it; every HUD line names the key with EndTurnKey.
+    ///  - EndTurnSpendsMovementLeft (round 18's D10 feel): false = the end-turn key always ends the turn (AdvanceTurn): movement
+    ///    an encounter left in the turn is not spent first (resume with it by clicking the destination again); true = the key
+    ///    walks the kept route on with that movement first and starts a new turn only when the next step does not fit (WalkOn),
+    ///    as in round 18. Live mode's own move-on is WalkOn either way.
+    public static class BrickControls
+    {
+        public static readonly bool EnterEndsTurn = true;
+        public static readonly bool EndTurnSpendsMovementLeft = false;
+        /// The end-turn key's name in the HUD and help.
+        public static readonly string EndTurnKey = EnterEndsTurn ? "Enter" : "Space";
+        /// Reserved and inert in this demo (nothing reads it): kept free for a later jump or similar action. Empty when none.
+        public static readonly string ReservedKey = EnterEndsTurn ? "Space" : "";
+        /// Round 21: the resume key's name in the HUD and help (BrickChunkBootstrap.ResumeKeys holds the key itself). It is read only
+        /// with the resume route (BrickSliceActors.ResumeRouteArg). It resumes the kept order through the encounter director
+        /// (BrickEncounters.ResumeOrder): this turn's movement left; never a new turn, never a new order. It is neither the end-turn key
+        /// nor the reserved key.
+        public static readonly string ResumeKey = "G";
+    }
+
     /// Round 14: what one part of an order did: the cells walked (from where the unit stood to where it stands, inclusive; one
     /// cell when it did not move), what that part spent, and whether it arrived.
     public sealed class OrderStep
     {
-        public OrderStep(WalkPlan plan, IReadOnlyList<WalkCell> walked, int spentTenths, bool arrived, bool accepted, string note)
+        public OrderStep(WalkPlan plan, IReadOnlyList<WalkCell> walked, int spentTenths, bool arrived, bool accepted, string note,
+                         WalkRefusal refusal = null)
         {
-            Plan = plan; Walked = walked; SpentTenths = spentTenths; Arrived = arrived; Accepted = accepted; Note = note;
+            Plan = plan; Walked = walked; SpentTenths = spentTenths; Arrived = arrived; Accepted = accepted; Note = note; Refusal = refusal;
         }
+
+        /// Round 19 (D1): why it was refused, typed (null when accepted).
+        public WalkRefusal Refusal { get; }
 
         /// The plan an Issue made (null for a continuation).
         public WalkPlan Plan { get; }
@@ -756,8 +998,9 @@ namespace Magi.LedgeRPG
     /// Round 15 (owner, Amendment 2: "we can have turn-based mode as we have now, or we can have a live-action mode where the
     /// character can move smoothly along the path we've designated for them, without waiting for us to advance the turn"): how
     /// a committed order moves on. TURN-BASED (the default, rounds 12-14): an order walks this turn's part and waits for the
-    /// player's end of turn (Space). LIVE: when the unit has stopped with an order left, the next turn starts at once, exactly the
-    /// AdvanceTurn a Space makes, so the route is walked on through its turn stops without waiting. Nothing else differs: the same
+    /// player's end of turn (round 19: Enter, BrickControls.EndTurnKey). LIVE: when the unit has stopped with an order left, the
+    /// next turn starts at once, exactly the AdvanceTurn the end-turn key makes, so the route is walked on through its turn stops
+    /// without waiting. Nothing else differs: the same
     /// plan, costs, tiers, order, cancel and arrival. Switching the mode changes nothing by itself: no step, no turn, no movement.
     public enum MoveMode { TurnBased, Live }
 
@@ -770,7 +1013,7 @@ namespace Magi.LedgeRPG
             mode == MoveMode.Live && hasOrder && !walking && !stalled;
 
         /// A turn live mode started stalled when it walked nothing and the order is still there (a step no whole turn pays for):
-        /// live mode then waits for the player (Space, a new order, a cancel or a mode switch), as turn-based mode would, instead
+        /// live mode then waits for the player (the end-turn key, a new order, a cancel or a mode switch), as turn-based mode would, instead
         /// of passing turn after turn.
         public static bool Stalled(OrderStep step, bool hasOrder) => hasOrder && (step == null || step.StepsWalked == 0);
 
@@ -779,7 +1022,7 @@ namespace Magi.LedgeRPG
 
         /// The mode in words, for the HUD.
         public static string Describe(MoveMode mode) => mode == MoveMode.Live
-            ? "MODE: live: an order walks on through its turn stops; each stop starts the next turn by itself (as Space). L: turn-based."
-            : "MODE: turn-based: an order walks this turn's part, then waits for Space. L: live.";
+            ? $"MODE: live: an order walks on through its turn stops; each stop starts the next turn by itself (as {BrickControls.EndTurnKey}). L: turn-based."
+            : $"MODE: turn-based: an order walks this turn's part, then waits for {BrickControls.EndTurnKey}. L: live.";
     }
 }

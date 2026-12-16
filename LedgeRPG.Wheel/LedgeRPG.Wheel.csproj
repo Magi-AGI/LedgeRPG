@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.Wheel</RootNamespace>
+    <AssemblyName>LedgeRPG.Wheel</AssemblyName>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      Round 35: the Ledge Wheel layout of the world, ported from the reference program the Magi Archive card
+      "Games+The Ledge+Gods Game+World+Ledge Wheel Layout+Reference function" names as its authority
+      (ledge_wheel_reference.py, sha256 c4aa7a658b3c...). Pure C#, no Unity: unit-tested with the Unity Editor closed
+      (LedgeRPG.Wheel.Tests), and shipped to Unity as a DLL like LedgeRPG.Core and LedgeRPG.Scaled, so the feature
+      explorer in the player is a consumer of this library, not the owner of the maths.
+    -->
+    <UnityPluginsPath>$(MSBuildThisFileDirectory)..\LedgeRPG\Assets\Plugins\LedgeRPG\</UnityPluginsPath>
+  </PropertyGroup>
+
+  <!-- The same CopyToUnityPlugins pattern as LedgeRPG.Core and LedgeRPG.Scaled. -->
+  <Target Name="CopyToUnityPlugins" AfterTargets="Build" Condition="'$(TargetFramework)' == 'netstandard2.1'">
+    <ItemGroup>
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).dll" />
+      <_UnityPluginFiles Include="$(OutputPath)$(AssemblyName).pdb" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+    </ItemGroup>
+    <MakeDir Directories="$(UnityPluginsPath)" />
+    <Copy SourceFiles="@(_UnityPluginFiles)"
+          DestinationFolder="$(UnityPluginsPath)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

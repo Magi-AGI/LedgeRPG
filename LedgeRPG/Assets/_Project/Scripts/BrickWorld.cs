@@ -259,16 +259,17 @@ namespace Magi.LedgeRPG
         public WalkLink Classify(WalkCell from, WalkCell to)
         {
             if (IsDetail(from.Column) && IsDetail(to.Column)) return DetailGrid.Classify(from, to);
-            if (!IsCell(from)) return WalkLink.Blocked(from, to, "the start is not a walkable cell");
-            if (!IsCell(to)) return WalkLink.Blocked(from, to, "not a walkable cell");
-            if (from == to) return WalkLink.Blocked(from, to, "already there");
-            if (from.Column == to.Column) return WalkLink.Blocked(from, to, "same column, other floor: solid between them");
-            if (Array.IndexOf(BrickChunkLayout.Neighbours(from.Column), to.Column) < 0) return WalkLink.Blocked(from, to, "not next to it");
+            if (!IsCell(from)) return WalkLink.Blocked(from, to, WalkRefusalCode.StartNotACell, "the start is not a walkable cell");
+            if (!IsCell(to)) return WalkLink.Blocked(from, to, WalkRefusalCode.NotACell, "not a walkable cell");
+            if (from == to) return WalkLink.Blocked(from, to, WalkRefusalCode.AlreadyThere, "already there");
+            if (from.Column == to.Column) return WalkLink.Blocked(from, to, WalkRefusalCode.SameColumn, "same column, other floor: solid between them");
+            if (Array.IndexOf(BrickChunkLayout.Neighbours(from.Column), to.Column) < 0) return WalkLink.Blocked(from, to, WalkRefusalCode.NotAdjacent, "not next to it");
             int rise = to.Floor - from.Floor;
             if (Math.Abs(rise) > BrickWalkGrid.MaxStep)
-                return WalkLink.Blocked(from, to, rise > 0 ? $"{rise} cubes up: more than a step" : $"{-rise} cubes down: more than a step");
+                return rise > 0 ? WalkLink.Blocked(from, to, WalkRefusalCode.StepTooHigh, $"{rise} cubes up: more than a step")
+                                : WalkLink.Blocked(from, to, WalkRefusalCode.StepTooLow, $"{-rise} cubes down: more than a step");
             int top = Math.Max(from.Floor, to.Floor);
-            if (!IsClear(from.Column, top) || !IsClear(to.Column, top)) return WalkLink.Blocked(from, to, "no headroom for the step");
+            if (!IsClear(from.Column, top) || !IsClear(to.Column, top)) return WalkLink.Blocked(from, to, WalkRefusalCode.NoHeadroom, "no headroom for the step");
             var terrain = TerrainOf(to);
             return WalkLink.Walk(from, to, terrain, BrickTerrainCosts.TenthsFor(terrain));
         }
