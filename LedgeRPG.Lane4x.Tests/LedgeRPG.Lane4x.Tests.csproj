@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- LANE 3 (narrow 4X loop): the lane's own test project, slices 1 and 2. Pure C# (no UnityEngine), so it runs with the
+       Editor closed, exactly like the BrickChunks suite.
+       WHY A PROJECT OF ITS OWN: a new pure-C# rule file belongs in the linked <Compile> list of
+       LedgeRPG.BrickChunks.Tests.csproj, but that list is shared with another lane and is not this lane's to edit yet (L-04).
+       Until it is, the loop is covered from here and nothing shared is touched.
+       FOLDING BACK, once that list is open to this lane (L-04), these three lines move into it:
+         <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoop.cs" Link="VoxelLoop.cs" />
+         <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopPanel.cs" Link="VoxelLoopPanel.cs" />
+         <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopSelfTestPlan.cs" Link="VoxelLoopSelfTestPlan.cs" />
+       and the three test files here (VoxelLoopSlice1Tests.cs, VoxelLoopPanelAndPlanTests.cs, VoxelLoopTurnRecordTests.cs)
+       move beside the shared suite's own in the SAME change: that project compiles every .cs in its folder, so a test file put
+       there without its linked rule file breaks the whole suite. Then this project can be deleted.
+       VoxelLoopHud.cs and VoxelLoopSelfTest.cs use UnityEngine and are linked in no test project. -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <RootNamespace>LedgeRPG.BrickChunks.Tests</RootNamespace>
+    <AssemblyName>LedgeRPG.Lane4x.Tests</AssemblyName>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- VoxelPlanet's geography reads the Ledge Wheel (same reason as the BrickChunks suite). -->
+    <ProjectReference Include="..\LedgeRPG.Wheel\LedgeRPG.Wheel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The exact files the Unity demo compiles into Magi.LedgeRPG, linked rather than copied: one source of truth.
+         The dependency chain of VoxelPlanet.cs, in the same order the BrickChunks suite links them. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickChunkLayout.cs" Link="BrickChunkLayout.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickCubeDrawing.cs" Link="BrickCubeDrawing.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickHexGrid.cs" Link="BrickHexGrid.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickTerrain.cs" Link="BrickTerrain.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickWalk.cs" Link="BrickWalk.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickOrbit.cs" Link="BrickOrbit.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickCoarse.cs" Link="BrickCoarse.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScales.cs" Link="BrickScales.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleBlocks.cs" Link="BrickScaleBlocks.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleMeshes.cs" Link="BrickScaleMeshes.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickScaleLadder.cs" Link="BrickScaleLadder.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickOverviewTerrain.cs" Link="BrickOverviewTerrain.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickWorld.cs" Link="BrickWorld.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPan.cs" Link="BrickPan.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickEncounters.cs" Link="BrickEncounters.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPlanet.cs" Link="BrickPlanet.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\BrickPlanetTiles.cs" Link="BrickPlanetTiles.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\OblatePlanet.cs" Link="OblatePlanet.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelPlanet.cs" Link="VoxelPlanet.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelWallAudit.cs" Link="VoxelWallAudit.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\PlanetGeography.cs" Link="PlanetGeography.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelFrameProbe.cs" Link="VoxelFrameProbe.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCameraRules.cs" Link="VoxelCameraRules.cs" />
+    <!-- Lane 3, the files under test here. Slice 1: the loop's rules. Slice 2: its panel's words and launch switch, and the
+         in-player self-test's script, recording and verdict. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoop.cs" Link="VoxelLoop.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopPanel.cs" Link="VoxelLoopPanel.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopSelfTestPlan.cs" Link="VoxelLoopSelfTestPlan.cs" />
+  </ItemGroup>
+
+</Project>
