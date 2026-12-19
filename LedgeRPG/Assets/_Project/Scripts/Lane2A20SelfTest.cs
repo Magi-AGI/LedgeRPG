@@ -167,23 +167,67 @@ namespace Magi.LedgeRPG
             yield return Settle();
             yield return Capture("06-under-deck-cut-off", "the cutaway off: the unit is under the deck (the deck hides it from above)");
 
-            // ---- the way back to the original cubes at the same camera (a20 only)
+            // ---- the lifetime (a20 only): a commit while on, the switch with an exact restore, the component's own disable, x1 and back
             if (wantA20)
             {
-                int hiddenBefore = A20.TrianglesHidden, restoresBefore = A20.Restores;
+                // a terrain commit while a20 shows: the rebuilt meshes are hidden again; nothing stale is written back
+                int collapses = A20.Collapses, commits = _demo.TerrainCommits;
+                _demo.ForceRedraw();
+                yield return CommitAfter(commits);
+                Add("a terrain commit while a20 shows: the rebuilt cube meshes are hidden again (a fresh hiding pass), a20 still drawn",
+                    _demo.TerrainCommits > commits && A20.Collapses > collapses && A20.Showing && A20.TrianglesHidden > 0,
+                    $"commits {commits} -> {_demo.TerrainCommits}; hiding passes {collapses} -> {A20.Collapses}; renderers left as rebuilt so far {A20.RenderersLeftRebuilt}; {A20.Status}");
+
+                // the switch off at the same camera: every hidden triangle back, and the restored indices equal a fresh build by the demo
+                int restoresBefore = A20.Restores, hiddenBefore = A20.TrianglesHidden;
                 A20.Enabled = false; yield return Frames(4);
-                bool restored = !A20.Showing && A20.TrianglesHidden == 0 && A20.Restores > restoresBefore && AllDemoTrianglesNonDegenerateInPatch();
-                Add("the way back: switched off at the same camera, the a20 surface is gone and every hidden cube triangle is drawn again", restored,
-                    $"{hiddenBefore} hidden before; now {A20.TrianglesHidden}; restores {restoresBefore} -> {A20.Restores}; {A20.Status}");
+                var restored = Snapshot();
+                bool noDegenerate = AllDemoTrianglesNonDegenerateInPatch();
                 yield return Capture("07-switched-back-to-cubes", "the same camera, the a20 view switched off: the original cubes");
+                commits = _demo.TerrainCommits; _demo.ForceRedraw(); yield return CommitAfter(commits);
+                var fresh = Snapshot();
+                int same = 0, differ = 0, missing = 0;
+                foreach (var kv in restored) { if (!fresh.TryGetValue(kv.Key, out var f)) { missing++; continue; } if (f.Length == kv.Value.Length && f.SequenceEqual(kv.Value)) same++; else differ++; }
+                Add("the way back: switched off at the same camera, a20 is gone and every cube triangle is drawn again, index for index as the demo builds it",
+                    !A20.Showing && A20.TrianglesHidden == 0 && A20.Restores > restoresBefore && noDegenerate && differ == 0 && same > 0,
+                    $"{hiddenBefore} hidden before; restores {restoresBefore} -> {A20.Restores}; renderers restored exactly so far {A20.RenderersRestored}; restored vs a fresh build: {same} renderers identical, {differ} different, {missing} not in the fresh build; no degenerate triangles: {noDegenerate}");
                 A20.Enabled = true; yield return Frames(4);
                 Add("and on again", A20.Showing && A20.TrianglesHidden > 0, A20.Status);
                 yield return Capture("08-switched-on-again", "the same camera, a20 on again");
+
+                // the component's own disable (Behaviour.enabled = false) restores too, and enabling it brings a20 back
+                A20.enabled = false; yield return Frames(3);
+                bool clean = AllDemoTrianglesNonDegenerateInPatch();
+                Add("the component disabled: a20 hidden and every cube triangle back (OnDisable)", !A20.Showing && clean && A20.TrianglesHidden == 0, $"showing {A20.Showing}; no degenerate triangles {clean}");
+                A20.enabled = true; yield return Frames(4);
+                Add("the component enabled again: a20 back", A20.Showing && A20.TrianglesHidden > 0, A20.Status);
+
+                // leaving x1 and coming back (a real wheel notch out, then in)
+                for (int n = 0; n < 12 && _demo.ZoomLevel == 0; n++) yield return Notch(-1f);   // as many notches as one level takes
+                yield return Settle();
+                bool outClean = AllDemoTrianglesNonDegenerateInPatch();
+                Add("leaving x1 (wheel out): the near ground is no longer level 0, a20 is not drawn, and no cube triangle is left hidden",
+                    _demo.DrawnLevel > 0 && !A20.Showing && outClean, $"zoom {_demo.ZoomLevel}, drawn level {_demo.DrawnLevel}; showing {A20.Showing}; no degenerate {outClean}; {A20.Status}");
+                yield return Capture("09-zoomed-out", "one wheel notch out of x1: the cubes as built (the trial shows at x1 only)");
+                for (int n = 0; n < 12 && _demo.ZoomLevel != 0; n++) yield return Notch(1f);
+                yield return Settle();
+                Add("back at x1 (wheel in): a20 drawn again over the board's land", _demo.DrawnLevel == 0 && A20.Showing && A20.TrianglesHidden > 0, $"zoom {_demo.ZoomLevel}; {A20.Status}");
             }
-            if (A20 != null) _report.steps.Add($"cube-hiding pass (per terrain commit, main thread): {A20.Collapses} passes, last {A20.LastCollapseMs:0.0} ms, worst {A20.WorstCollapseMs:0.0} ms (recorded, not a timing run)");
+            if (A20 != null) _report.steps.Add($"cube-hiding pass (per terrain commit, main thread): {A20.Collapses} passes, last {A20.LastCollapseMs:0.0} ms, worst {A20.WorstCollapseMs:0.0} ms (recorded, not a timing run); overhang vertices {A20.OverhangVertices}; restored exactly {A20.RenderersRestored}, left as rebuilt {A20.RenderersLeftRebuilt}");
             bool all = _report.checks.All(x => x.pass);
             Finish(all ? 0 : 1, all ? "" : "failed: " + string.Join("; ", _report.checks.Where(x => !x.pass).Select(x => x.name)));
         }
+
+        /// Every enabled terrain renderer's indices, by its object name (the demo names them by style).
+        private Dictionary<string, int[]> Snapshot()
+        {
+            var d = new Dictionary<string, int[]>();
+            foreach (var mr in _demo.FineRenderers.Concat(_demo.CoarseRenderers)) if (mr != null && mr.enabled) d[mr.name] = mr.GetComponent<MeshFilter>().sharedMesh.triangles;
+            return d;
+        }
+
+        private IEnumerator CommitAfter(int commits) { int g = 0; while (_demo.TerrainCommits <= commits && g++ < 900) yield return null; yield return Frames(4); }
+        private IEnumerator Notch(float scroll) { var st = new MouseState { position = _pointer, scroll = new Vector2(0f, scroll) }; _mouse.MakeCurrent(); InputSystem.QueueStateEvent(_mouse, st); if (_manualPump) _pumpPending = true; yield return Frames(1); QueueMouse(_pointer); yield return Frames(3); }
 
         private bool AllDemoTrianglesNonDegenerateInPatch()
         {
