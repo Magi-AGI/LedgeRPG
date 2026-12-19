@@ -240,7 +240,7 @@ namespace Magi.LedgeRPG
             {
                 var mr = kv.Key; var h = kv.Value;
                 var mf = mr != null ? mr.GetComponent<MeshFilter>() : null;
-                if (mf == null || mf.sharedMesh != h.Mesh) { RenderersLeftRebuilt++; continue; }
+                if (mf == null || h.Mesh == null || mf.sharedMesh != h.Mesh) { RenderersLeftRebuilt++; continue; }   // also a destroyed mesh (Unity's fake null)
                 var now = h.Mesh.triangles;
                 if (now.Length != h.Written.Length || !SameIndices(now, h.Written)) { RenderersLeftRebuilt++; continue; }
                 h.Mesh.SetTriangles(h.Original, 0, false);

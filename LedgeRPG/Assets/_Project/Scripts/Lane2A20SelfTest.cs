@@ -151,7 +151,7 @@ namespace Magi.LedgeRPG
             yield return DrawnCutCaughtUp();
             Add("C: the cutaway hides the board from the deck's height down to just above the road", _demo.DrawnCut != BrickWalkPicking.NoCut && _demo.DrawnCut <= road.Floor + 2,
                 $"{presses} presses; cut at height {_demo.DrawnCut - P.BoardBase}");
-            if (wantA20) Add("a20 follows the cutaway: the study's surface is clipped at the drawn cut", A20.Showing && A20.CutYScene < 1e8f, $"clip at scene y {A20.CutYScene:0.00} (the drawn cut + {Lane2A20Terrain.CapLift} m); cap cells {A20.CapCells}; {A20.Status}");
+            if (wantA20) Add("a20 follows the cutaway: the study's surface is clipped at the drawn cut", A20.Showing && A20.CutYScene < 1e8f, $"the deck clipped at the drawn cut (scene y {A20.CutYScene:0.00}), the ground at the cut + {Lane2A20Terrain.CapLift} m with a cap of {A20.CapCells} cells; {A20.Status}");
             yield return AimAt(road);
             Add("with the cutaway the pointer on the road under the deck: the hover names the road", _demo.HoverHex == road, $"hover {Id(_demo.HoverHex)}");
             yield return Capture("04-cutaway-aim-road", $"C x{presses}: the cutaway; the pointer on the road under the bridge (the orange hexagon)");
@@ -184,13 +184,14 @@ namespace Magi.LedgeRPG
                 var restored = Snapshot();
                 bool noDegenerate = AllDemoTrianglesNonDegenerateInPatch();
                 yield return Capture("07-switched-back-to-cubes", "the same camera, the a20 view switched off: the original cubes");
-                commits = _demo.TerrainCommits; _demo.ForceRedraw(); yield return CommitAfter(commits);
+                int freshFrom = _demo.TerrainCommits; _demo.ForceRedraw(); yield return CommitAfter(freshFrom);
+                bool rebuilt = _demo.TerrainCommits > freshFrom;                 // the comparison only means something if a fresh build landed
                 var fresh = Snapshot();
-                int same = 0, differ = 0, missing = 0;
+                int same = 0, differ = 0, missing = 0, extra = fresh.Keys.Count(k => !restored.ContainsKey(k));
                 foreach (var kv in restored) { if (!fresh.TryGetValue(kv.Key, out var f)) { missing++; continue; } if (f.Length == kv.Value.Length && f.SequenceEqual(kv.Value)) same++; else differ++; }
                 Add("the way back: switched off at the same camera, a20 is gone and every cube triangle is drawn again, index for index as the demo builds it",
-                    !A20.Showing && A20.TrianglesHidden == 0 && A20.Restores > restoresBefore && noDegenerate && differ == 0 && same > 0,
-                    $"{hiddenBefore} hidden before; restores {restoresBefore} -> {A20.Restores}; renderers restored exactly so far {A20.RenderersRestored}; restored vs a fresh build: {same} renderers identical, {differ} different, {missing} not in the fresh build; no degenerate triangles: {noDegenerate}");
+                    !A20.Showing && A20.TrianglesHidden == 0 && A20.Restores > restoresBefore && noDegenerate && rebuilt && SnapshotUnique && differ == 0 && missing == 0 && extra == 0 && same > 0,
+                    $"{hiddenBefore} hidden before; restores {restoresBefore} -> {A20.Restores}; renderers restored exactly so far {A20.RenderersRestored}; a fresh build landed: {rebuilt} (commits {freshFrom} -> {_demo.TerrainCommits}); renderer names unique: {SnapshotUnique}; restored vs the fresh build: {same} renderers identical, {differ} different, {missing} missing, {extra} extra; no degenerate triangles: {noDegenerate}");
                 A20.Enabled = true; yield return Frames(4);
                 Add("and on again", A20.Showing && A20.TrianglesHidden > 0, A20.Status);
                 yield return Capture("08-switched-on-again", "the same camera, a20 on again");
@@ -219,10 +220,16 @@ namespace Magi.LedgeRPG
         }
 
         /// Every enabled terrain renderer's indices, by its object name (the demo names them by style).
+        private bool SnapshotUnique = true;
         private Dictionary<string, int[]> Snapshot()
         {
             var d = new Dictionary<string, int[]>();
-            foreach (var mr in _demo.FineRenderers.Concat(_demo.CoarseRenderers)) if (mr != null && mr.enabled) d[mr.name] = mr.GetComponent<MeshFilter>().sharedMesh.triangles;
+            foreach (var mr in _demo.FineRenderers.Concat(_demo.CoarseRenderers))
+            {
+                if (mr == null || !mr.enabled) continue;
+                if (d.ContainsKey(mr.name)) SnapshotUnique = false;               // a duplicate name would hide a renderer from the comparison
+                d[mr.name] = mr.GetComponent<MeshFilter>().sharedMesh.triangles;
+            }
             return d;
         }
 
