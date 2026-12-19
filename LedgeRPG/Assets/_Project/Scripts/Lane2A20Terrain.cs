@@ -225,9 +225,9 @@ namespace Magi.LedgeRPG
         private void OnGUI()
         {
             if (_demo == null || !_loaded) return;
-            var style = new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.UpperRight };
+            var style = new GUIStyle(GUI.skin.label) { fontSize = 13, alignment = TextAnchor.LowerRight };   // bottom right: clear of the demo's two HUD panels
             style.normal.textColor = new Color(1f, 0.95f, 0.75f);
-            GUI.Label(new Rect(Screen.width - 520, 6, 510, 40), Showing ? "Terrain: a20 study, fitted to the board (lane 2 trial). Launch without --lane2-a20 for the original cubes."
+            GUI.Label(new Rect(Screen.width - 620, Screen.height - 46, 610, 40), Showing ? "Terrain: a20 study, fitted to the board (lane 2 trial). Launch without --lane2-a20 for the original cubes."
                                                                         : "Terrain: original cubes (a20 trial off here: shown at x1 only)", style);
         }
     }
