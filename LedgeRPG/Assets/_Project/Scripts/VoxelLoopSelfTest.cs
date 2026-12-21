@@ -9,27 +9,27 @@ using UnityEngine.InputSystem.LowLevel;
 
 namespace Magi.LedgeRPG
 {
-    /// LANE 3 (narrow 4X loop), slice 2: plays VoxelLoopSelfTestPlan's script in the player, beside the cube planet's own unit.
-    /// THIS FILE HAS NEVER BEEN EXECUTED. It compiles against Unity's assemblies, and that is all that is known about it: nobody has seen
-    /// it start, play a turn or write a report.
+    /// LANE 3 (narrow 4X loop): the lane's in-player self-test, in two modes chosen by the launch.
     ///
-    /// A thin driver. The script, what each input must do, the recording and the verdict are the plan's, and those are tested in .NET.
-    /// What is left here:
+    /// SLICE 2 MODE (the launch names no scaling): plays VoxelLoopSelfTestPlan's script beside the cube planet's own unit. A thin driver:
+    /// the script, what each input must do, the recording and the verdict are the plan's, tested in .NET. What is left here:
     ///   - the wheel to the camera level the script names, then Enter, both as queued events of a virtual mouse and keyboard, so every turn
     ///     ends on the demo's own path (its Update, its EndTurn, VoxelWalker.AdvanceTurn);
     ///   - telling the loop, once, that the turn ended, and at which tier it began (read before the key goes down);
-    ///   - handing the script's Invest and Draw inputs to the plan.
-    /// What even a full pass would NOT show:
-    ///   - a key for Invest or Draw: none is bound, so those two go from the script's queue to the loop by a direct call;
-    ///   - the demo telling a loop about its turns: it has no line that does, and this driver stands in for one;
-    ///   - the panel on the screen: VoxelLoopHud is not used here. The report holds the panel's words only.
+    ///   - handing the script's Invest and Draw inputs to the plan (no key is bound to them).
+    ///
+    /// FIRST-CITY MODE (the launch also names a scaling, VoxelLoopPanel.FlagArg RULE, which installs VoxelCityHud): plays the city test
+    /// the way a player would, through the HUD's own buttons and the demo's own ground clicks, with queued events of a virtual mouse
+    /// (VoxelLoopSelfTestCity.cs). With a graphics device and a report path, frames of it are drawn offscreen (both canvases drawn by the
+    /// camera into a 1280 x 720 target, read back, saved as PNG beside the report, in a folder named after it with "-captures" added).
+    ///
     /// Flags: --lane3-loop-selftest, --lane3-loop-selftest-out FILE, beside --cube-planet (and --scaled, as in play). Without FlagArg
-    /// nothing here exists. No frame is rendered or saved. Exit 0 only if every check passes.
-    public sealed class VoxelLoopSelfTest : MonoBehaviour
+    /// nothing here exists. Exit 0 only if every check passes.
+    public sealed partial class VoxelLoopSelfTest : MonoBehaviour
     {
         public const string FlagArg = "--lane3-loop-selftest", OutArg = "--lane3-loop-selftest-out";
         private const string LogPrefix = "[LoopSelfTest] ";
-        private const float ReadySeconds = 120f, SettleSeconds = 60f, TurnWaitSeconds = 10f, LimitSeconds = 300f;
+        private const float ReadySeconds = 120f, SettleSeconds = 60f, TurnWaitSeconds = 10f, LimitSeconds = 420f;
 
         [Serializable] public class Check { public string name; public bool pass; public string detail; }
         /// The script played once, under one placeholder scaling: the turn-by-turn record.
@@ -41,15 +41,18 @@ namespace Magi.LedgeRPG
         }
         [Serializable] public class Report
         {
-            public string result = "RUNNING", failureReason, commandLine, unityVersion, graphicsDeviceType, inputPump, body;
+            public string result = "RUNNING", failureReason, commandLine, unityVersion, graphicsDeviceType, inputPump, body, mode;
             public int exitCode;
             public float realtimeSeconds;
             public List<Check> checks = new List<Check>();
             public List<Game> games = new List<Game>();
+            public CityGame city;
+            public List<Frame> frames = new List<Frame>();
             public List<string> steps = new List<string>();
             public List<string> errorsLogged = new List<string>();
         }
 
+        public const int Width = 1280, Height = 720;
         private readonly Report _report = new Report();
         private string _outPath, _exception;
         private bool _finished, _manualPump, _pumpPending;
@@ -85,6 +88,7 @@ namespace Magi.LedgeRPG
         private void Update()
         {
             if (_manualPump && _pumpPending) { _pumpPending = false; InputSystem.Update(); }
+            if (_target != null) KeepCanvasesInFront();
             if (_finished) return;
             // an exception ends a coroutine where it stands: stop then, rather than wait for the time limit
             if (_exception != null) Finish(1, "an exception was logged: " + _exception);
@@ -124,9 +128,18 @@ namespace Magi.LedgeRPG
             if (updates == 0) { _manualPump = true; InputSystem.settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually; }
             _report.inputPump = _manualPump ? "manual fallback" : "player loop";
             QueueMouse(0f);
-            yield return Settle();
 
-            foreach (var plan in VoxelLoopSelfTestPlan.Cases) yield return Play(plan);
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), VoxelLoopPanel.FlagArg) >= 0)
+            {
+                _report.mode = "first city (" + VoxelLoopPanel.FlagArg + " in the launch: VoxelCityHud, played through its buttons)";
+                yield return CityRun();
+            }
+            else
+            {
+                _report.mode = "slice 2 (the plan's script; no city HUD)";
+                yield return Settle();
+                foreach (var plan in VoxelLoopSelfTestPlan.Cases) yield return Play(plan);
+            }
 
             Add("no error or exception was logged during the run", _report.errorsLogged.Count == 0,
                 _report.errorsLogged.Count == 0 ? "errorsLogged empty" : $"{_report.errorsLogged.Count} logged; the first: {_report.errorsLogged[0]}");
@@ -204,6 +217,16 @@ namespace Magi.LedgeRPG
             if (_manualPump) _pumpPending = true;
         }
 
+        /// The virtual mouse at a screen point, its left button down or up (no scroll).
+        private void QueuePointer(Vector2 at, bool down)
+        {
+            _mouse.MakeCurrent();
+            var state = new MouseState { position = at };
+            if (down) state = state.WithButton(MouseButton.Left, true);
+            InputSystem.QueueStateEvent(_mouse, state);
+            if (_manualPump) _pumpPending = true;
+        }
+
         private void Keys(params Key[] keys)
         {
             _keyboard.MakeCurrent();
@@ -228,6 +251,7 @@ namespace Magi.LedgeRPG
                 catch (Exception e) { Debug.LogWarning(LogPrefix + "could not write the report: " + e.Message); }
             }
             Debug.Log(LogPrefix + (exitCode == 0 ? "PASS" : "FAIL " + reason) + $"; checks {_report.checks.Count(c => c.pass)}/{_report.checks.Count}");
+            if (_target != null && _cam != null) { _cam.targetTexture = null; _target.Release(); }
             Application.Quit(exitCode);
         }
     }

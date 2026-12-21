@@ -5,14 +5,17 @@
        WHY A PROJECT OF ITS OWN: a new pure-C# rule file belongs in the linked <Compile> list of
        LedgeRPG.BrickChunks.Tests.csproj, but that list is shared with another lane and is not this lane's to edit yet (L-04).
        Until it is, the loop is covered from here and nothing shared is touched.
-       FOLDING BACK, once that list is open to this lane (L-04), these three lines move into it:
+       FOLDING BACK, once that list is open to this lane (L-04), these five lines move into it:
          <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoop.cs" Link="VoxelLoop.cs" />
          <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopPanel.cs" Link="VoxelLoopPanel.cs" />
          <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopSelfTestPlan.cs" Link="VoxelLoopSelfTestPlan.cs" />
-       and the three test files here (VoxelLoopSlice1Tests.cs, VoxelLoopPanelAndPlanTests.cs, VoxelLoopTurnRecordTests.cs)
+         <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCity.cs" Link="VoxelCity.cs" />
+         <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCityPanel.cs" Link="VoxelCityPanel.cs" />
+       and the four test files here (VoxelLoopSlice1Tests.cs, VoxelLoopPanelAndPlanTests.cs, VoxelLoopTurnRecordTests.cs, VoxelCitySliceTests.cs)
        move beside the shared suite's own in the SAME change: that project compiles every .cs in its folder, so a test file put
        there without its linked rule file breaks the whole suite. Then this project can be deleted.
-       VoxelLoopHud.cs and VoxelLoopSelfTest.cs use UnityEngine and are linked in no test project. -->
+       VoxelLoopHud.cs, VoxelCityHud.cs, VoxelLoopSelfTest.cs and VoxelLoopSelfTestCity.cs use UnityEngine and are linked in no test
+       project. -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -66,6 +69,13 @@
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoop.cs" Link="VoxelLoop.cs" />
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopPanel.cs" Link="VoxelLoopPanel.cs" />
     <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelLoopSelfTestPlan.cs" Link="VoxelLoopSelfTestPlan.cs" />
+    <!-- The first-city slice: what a city gathers (one injected source), and the city HUD's words. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCity.cs" Link="VoxelCity.cs" />
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelCityPanel.cs" Link="VoxelCityPanel.cs" />
+    <!-- Distance-invariant travel, slice 1: the opt-in rule (nothing in the game calls it yet). -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelTravel.cs" Link="VoxelTravel.cs" />
+    <!-- The three scales (VISUAL, GAME, TIME) and their locks: the rules the scale bars apply. -->
+    <Compile Include="..\LedgeRPG\Assets\_Project\Scripts\VoxelScales.cs" Link="VoxelScales.cs" />
   </ItemGroup>
 
 </Project>

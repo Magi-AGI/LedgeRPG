@@ -24,15 +24,21 @@ namespace Magi.LedgeRPG
     //   VoxelLedger  — TurnSeconds(tier) is the ONLY source of a turn's simulated length. This file never invents time.
     //   VoxelWalker  — READ ONLY. The loop reads Position / Turn / TurnTier and never writes them.
     //
+    // THE FIRST-CITY SLICE (additive; slice 1's rules and numbers are unchanged): a city is a site founded by FoundCity, which spends
+    // a settler and asks an injected CityYieldSource (VoxelCity.cs) what the city gathers; each turn a city adds the injected
+    // LoopYieldRule's amount times that. A city's turn is Grow (Invest) or Settler (MakeSettler), one action a turn as before.
+    // For a playtest, not a canonical economy: gathering from terrain is one CityYieldSource, and production sites would be another.
+    //
     // THE CONTRACT THAT KEEPS THE LANE SAFE (it must not break movement, routes or the turn ledger):
     //   This file holds NO reference that lets it mutate a VoxelWalker or a VoxelPlanet. It calls only read-only members.
     //   A turn still ends in exactly one place — VoxelWalker.AdvanceTurn. This loop is told, afterwards, which tier the
     //   turn that just ended was run at; it never ends a turn itself and never advances the simulation clock.
     // =====================================================================================================================
 
-    /// The two actions of slice 1. Exactly one of Invest / Draw may be taken at a site in a turn: that mutual exclusion IS
-    /// the decision. PROVISIONAL names (Q-3 b).
-    public enum LoopAction : byte { None = 0, Invest = 1, Draw = 2 }
+    /// The actions. Slice 1: exactly one of Invest / Draw may be taken at a site in a turn: that mutual exclusion IS the decision.
+    /// The first-city slice adds Settler (a city spends stock on a settler), under the same one-action-a-turn rule, so a city's
+    /// turn is Grow (Invest) or Settler. PROVISIONAL names (Q-3 b).
+    public enum LoopAction : byte { None = 0, Invest = 1, Draw = 2, Settler = 3 }
 
     /// The result of asking for an action: taken or refused, always with a reason. Never throws for a mere refusal, so a
     /// HUD can show the reason and a test can assert on it.
@@ -95,6 +101,18 @@ namespace Magi.LedgeRPG
         public int LastActionTurn { get; internal set; }
         public LoopAction LastAction { get; internal set; }
 
+        /// First-city slice: what this site gathers, when it is a city (VoxelLoop.FoundCity); null for a slice-1 site.
+        public CityYield Yield { get; internal set; }
+        public bool IsCity => Yield != null;
+        /// 1 for the first city founded, 2 for the next, ...; 0 for a slice-1 site.
+        public int CityNumber { get; internal set; }
+        /// The loop turn the city was founded in; 0 for a slice-1 site.
+        public int FoundedTurn { get; internal set; }
+        public int SettlerCount { get; internal set; }
+        /// What the injected rule's result is multiplied by each turn: a city's Yield.PerTurn; 1 for a slice-1 site (so slice 1's
+        /// numbers are exactly what they were).
+        public long YieldPerTurn => Yield != null ? Yield.PerTurn : 1;
+
         internal LoopSite(VoxelCellId cell, VoxelCellId named, int investLevel)
         {
             Cell = cell; NamedCell = named; InvestLevel = investLevel;
@@ -103,13 +121,15 @@ namespace Magi.LedgeRPG
         public override string ToString() =>
             Cell.ToString() + " lvl " + InvestLevel.ToString(CultureInfo.InvariantCulture) +
             " stock " + Stock.ToString(CultureInfo.InvariantCulture) +
-            " banked " + Banked.ToString(CultureInfo.InvariantCulture);
+            " banked " + Banked.ToString(CultureInfo.InvariantCulture) +
+            (IsCity ? " city " + CityNumber.ToString(CultureInfo.InvariantCulture) + " " + Yield.Hex + " gathers " + Yield.PerTurn.ToString(CultureInfo.InvariantCulture) +
+                      " settlers made " + SettlerCount.ToString(CultureInfo.InvariantCulture) : "");
     }
 
     /// Slice 1's rules object. Pure C#: no UnityEngine, so it runs in .NET with the Editor closed.
     ///
-    /// The loop of one turn, as the lane intends to drive it later (NOT wired to anything yet: nothing in VoxelPlanetDemo.cs
-    /// calls this, and the line there that will is not written):
+    /// The loop of one turn, as the lane drives it (VoxelPlanetDemo.cs has no line for it; in play, the first-city slice's HUD,
+    /// VoxelCityHud, drives it when the launch asks, and learns of each turn's end by watching the unit's own turn count):
     ///     1. the player ends a turn            -> VoxelWalker.AdvanceTurn(tier)   (unchanged, still the only turn end)
     ///     2. the loop is told what just ended  -> VoxelLoop.AdvanceTurn(endedTier)
     ///     3. the player takes ONE action       -> Invest(site) xor Draw(site)
@@ -126,6 +146,18 @@ namespace Magi.LedgeRPG
 
         /// PROVISIONAL ceiling, so a long cannot overflow at the scaled body's coarse tiers (tier 17 is 6 x 10^17 s a turn).
         public int MaxInvestLevel = 64;
+
+        /// First-city slice, PROVISIONAL: what a settler costs a city, in stock.
+        public long SettlerCost = 30;
+
+        /// First-city slice, PROVISIONAL: the fewest hexes (of the yield source's level) between two cities. 3 keeps the rings of
+        /// the terrain source (a hex and the six round it) apart.
+        public int MinCitySpacing = 3;
+
+        /// First-city slice: settlers waiting to found a city. They travel with the one unit on the map (the demo has one).
+        public int Settlers { get; private set; }
+        public int CitiesFounded { get; private set; }
+        public int SettlersMade { get; private set; }
 
         /// The loop's own turn counter: how many turns the loop has been advanced through, starting at 1 like the walker's.
         /// This MIRRORS the walker's turn; it is not a second clock and nothing reads it as authority on time.
@@ -148,6 +180,13 @@ namespace Magi.LedgeRPG
             // Deliberately no default: Q-3 (a) is open, so a caller MUST state which scaling it is using.
             _yield = yieldRule ?? throw new ArgumentNullException(nameof(yieldRule),
                 "the per-turn scaling is Q-3, an open question, and is not decided here: inject a LoopYieldRule");
+        }
+
+        /// First-city slice: a loop that starts with `settlers` settlers (the slice starts with one, initially selected).
+        public VoxelLoop(VoxelPlanet planet, LoopYieldRule yieldRule, int settlers) : this(planet, yieldRule)
+        {
+            if (settlers < 0) throw new ArgumentOutOfRangeException(nameof(settlers));
+            Settlers = settlers;
         }
 
         public LoopSite SiteAt(VoxelCellId cell) => _byCell.TryGetValue(cell, out var s) ? s : null;
@@ -197,8 +236,7 @@ namespace Magi.LedgeRPG
             for (int i = 0; i < _sites.Count; i++)
             {
                 var s = _sites[i];
-                long add = _yield(endedTurnTier, seconds, s.InvestLevel);
-                if (add < 0) add = 0;
+                long add = Gathers(s.YieldPerTurn, s.InvestLevel, endedTurnTier); // a city: x what its source says; slice 1: x 1
                 s.Stock = checked(s.Stock + add);
                 produced = checked(produced + add);
             }
@@ -208,6 +246,16 @@ namespace Magi.LedgeRPG
             TurnsAdvanced++;
             Turn++;
             return produced;
+        }
+
+        /// What a turn of `tier` adds to a site that gathers `perTurn` (a city's Yield.PerTurn; 1 for a slice-1 site) at `level`:
+        /// the injected rule's amount (never below 0) times perTurn. AdvanceTurn adds exactly this, so a preview that calls it with the
+        /// tier of the turn in progress shows what that turn's end will add.
+        public long Gathers(long perTurn, int level, int tier)
+        {
+            long add = _yield(tier, VoxelLedger.TurnSeconds(tier), level);
+            if (add < 0) add = 0;
+            return checked(add * perTurn);
         }
 
         /// THE DECISION, half one: spend this site's stock to raise its invest level, so later turns produce more.
@@ -247,6 +295,73 @@ namespace Magi.LedgeRPG
             return new LoopOutcome(true, LoopAction.Draw, taken, "banked " + taken.ToString(CultureInfo.InvariantCulture));
         }
 
+        // ------------------------------------------------------------------ first-city slice: found a city, make a settler
+
+        /// THE CHECK behind Found City, made without founding anything: the HUD's preview calls exactly this, so what a preview promises
+        /// is what FoundCity does. `yield` is what a city on `at` would gather (null only when the source gave nothing), returned even
+        /// when the outcome is a refusal, so a preview can show a spot's worth while saying why it cannot be taken yet.
+        /// Refuses, in this order: no settler; no walk cell there; the source's own refusal (water); closer than MinCitySpacing hexes
+        /// to a city (so standing in a city reads "too close to City N: 0 hexes apart"); any other site already on that walk cell.
+        public LoopOutcome CityCheck(VoxelCellId at, CityYieldSource source, out CityYield yield)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source), "a city's yield comes from an injected CityYieldSource");
+            yield = source(_planet, at);
+            if (Settlers <= 0)
+                return new LoopOutcome(false, LoopAction.None, 0, "no settler: a city makes one for " + SettlerCost.ToString(CultureInfo.InvariantCulture) + " stock");
+            VoxelCellId? resolved = _planet.WalkTargetOf(at);
+            if (!resolved.HasValue) return new LoopOutcome(false, LoopAction.None, 0, "no walk cell there: " + at);
+            if (yield == null) return new LoopOutcome(false, LoopAction.None, 0, "the yield source said nothing about " + at);
+            if (!yield.Ok) return new LoopOutcome(false, LoopAction.None, 0, yield.Refusal);
+            for (int i = 0; i < _sites.Count; i++)
+            {
+                var c = _sites[i];
+                if (!c.IsCity || c.Yield.Hex.Level != yield.Hex.Level) continue;
+                int apart = c.Yield.Hex.StepsTo(yield.Hex);
+                if (apart < MinCitySpacing)
+                    return new LoopOutcome(false, LoopAction.None, 0,
+                        "too close to City " + c.CityNumber.ToString(CultureInfo.InvariantCulture) + ": " + apart.ToString(CultureInfo.InvariantCulture) +
+                        (apart == 1 ? " hex" : " hexes") + " apart, at least " + MinCitySpacing.ToString(CultureInfo.InvariantCulture));
+            }
+            if (_byCell.ContainsKey(resolved.Value)) return new LoopOutcome(false, LoopAction.None, 0, "a site already stands at " + resolved.Value);
+            return new LoopOutcome(true, LoopAction.None, 0, "a city here gathers " + yield.PerTurn.ToString(CultureInfo.InvariantCulture) + " a turn at size 1");
+        }
+
+        /// Found a city where `at` names (the unit's own cell, in the HUD): CityCheck, then the site, then the settler is spent. The unit
+        /// is never touched (it is not even passed in). Refusals are CityCheck's, word for word.
+        public LoopOutcome FoundCity(VoxelCellId at, CityYieldSource source, out LoopSite city)
+        {
+            city = null;
+            var check = CityCheck(at, source, out var yield);
+            if (!check.Ok) return check;
+            var founded = Found(at, out city);
+            if (!founded.Ok) return founded; // cannot happen after CityCheck; kept so a refusal is never lost
+            city.Yield = yield;
+            city.CityNumber = ++CitiesFounded;
+            city.FoundedTurn = Turn;
+            Settlers--;
+            return new LoopOutcome(true, LoopAction.None, 0,
+                "City " + city.CityNumber.ToString(CultureInfo.InvariantCulture) + " founded on " + yield.Hex + ", gathering " +
+                yield.PerTurn.ToString(CultureInfo.InvariantCulture) + " a turn");
+        }
+
+        /// A city's other choice for its turn: spend SettlerCost stock on a settler, who joins the unit. One action a turn, like Invest
+        /// (the city's Grow): a turn spent on a settler is a turn not spent growing.
+        public LoopOutcome MakeSettler(LoopSite city)
+        {
+            var gate = Gate(city, LoopAction.Settler);
+            if (!gate.Ok) return gate;
+            if (!city.IsCity) return new LoopOutcome(false, LoopAction.Settler, 0, "only a city makes settlers");
+            if (city.Stock < SettlerCost)
+                return new LoopOutcome(false, LoopAction.Settler, 0,
+                    "needs " + SettlerCost.ToString(CultureInfo.InvariantCulture) + ", has " + city.Stock.ToString(CultureInfo.InvariantCulture));
+            city.Stock -= SettlerCost;
+            city.SettlerCount++;
+            Settlers++;
+            SettlersMade++;
+            Take(city, LoopAction.Settler);
+            return new LoopOutcome(true, LoopAction.Settler, SettlerCost, "a settler joins the unit");
+        }
+
         /// PROVISIONAL cost curve: level L -> L+1 costs InvestCostUnit * L.
         public long InvestCost(int fromLevel) => checked(InvestCostUnit * Math.Max(1, fromLevel));
 
@@ -268,6 +383,10 @@ namespace Magi.LedgeRPG
               .Append(" produced ").Append(TotalProduced.ToString(CultureInfo.InvariantCulture))
               .Append(" banked ").Append(TotalBanked().ToString(CultureInfo.InvariantCulture))
               .Append(" sites ").Append(_sites.Count.ToString(CultureInfo.InvariantCulture));
+            if (Settlers != 0 || CitiesFounded != 0 || SettlersMade != 0) // the first-city slice only: slice 1's keys are unchanged
+                sb.Append(" settlers ").Append(Settlers.ToString(CultureInfo.InvariantCulture))
+                  .Append(" cities ").Append(CitiesFounded.ToString(CultureInfo.InvariantCulture))
+                  .Append(" settlers made ").Append(SettlersMade.ToString(CultureInfo.InvariantCulture));
             for (int i = 0; i < _sites.Count; i++) sb.Append(" | ").Append(_sites[i].ToString());
             return sb.ToString();
         }

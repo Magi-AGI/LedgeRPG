@@ -256,6 +256,11 @@ namespace Magi.LedgeRPG
         public string SettlingMessage => $"The view is still settling (drawing level {DrawnLevel} cubes, level {VoxelZoom.DrawnLevel(Planet, _zoom)} at this zoom): nothing is selected, ordered or ended until it stops.";
         /// Round 31: the level the next order would route over at this zoom (0: 1 m walk cells; L: coarse cells of level L).
         public int RouteLevelNow => VoxelRoute.RouteLevel(Planet, _zoom);
+        /// Lane 3, opt-in (VoxelScaleBar): true while its TIME scale follows the view, so the travel texts do not say "whatever the zoom".
+        public bool TravelTimeFollowsView { get; set; }
+        /// Lane 3, opt-in (VoxelScaleBar): a walk's picture is paced from its own turn's length (VoxelPace.MetresPerWallSecondOfTurn: the
+        /// camera is not an input) instead of the picture's tier. False (always, without that switch): the tier's pace, as before.
+        public bool PlaybackFromTurnLength { get; set; }
         /// The level the current hover target routes over (0: 1 m cells), or -1 with no target.
         public int HoverRouteLevel => HoverTarget.HasValue ? HoverTarget.Value.Level : -1;
         public bool Gliding => Math.Abs(_zoomExp - _zoomTarget) > 1e-6;
@@ -710,10 +715,13 @@ namespace Magi.LedgeRPG
             if (live) LiveTurns++;
             // round 34 B: in live mode a turn that walked nothing leaves live mode waiting whoever ended it - the player's Enter too
             // (rounds 19 to 33 set it only for live mode's own turns, so Enter in live mode could be followed by a second turn)
-            if (Mode == MoveMode.Live) _liveStalled = VoxelTurns.StallsAfter(Mode, live, Walker.HasOrder, step.StepsWalked);
-            LastMessage = $"Turn {Walker.Turn} began at {VoxelLedger.ZoomName(_zoom)} (tier {tier}: {VoxelLedger.Metres(Walker.BudgetDm)} a turn)" +
-                          (step.StepsWalked > 0 ? $"; walked {step.StepsWalked} step{(step.StepsWalked == 1 ? "" : "s")}, {VoxelLedger.Metres(step.SpentDm)}; {step.Note}." : Walker.HasOrder ? $"; {step.Note}." : ".");
-            if (step.StepsWalked > 0) StartWalk(step.Walked, step.Costs, VoxelPace.PictureTier(Walker.TurnTier, _zoom));
+            if (Mode == MoveMode.Live) _liveStalled = VoxelTurns.StallsAfter(Mode, live, Walker.HasOrder, step.StepsWalked + (step.PartialDm > 0 ? 1 : 0));
+            LastMessage = Walker.TravelMode // Lane 3, opt-in: a travel turn's length is its own, whatever the zoom
+                ? $"Turn {Walker.Turn} began: a turn of {CompactDuration(Walker.CurrentTurnSeconds)} ({VoxelLedger.Metres(Walker.BudgetDm)} at 1 m/s){(TravelTimeFollowsView ? ", its length the view's scale" : ", whatever the zoom")}" +
+                  (step.SpentDm > 0 ? $"; walked {VoxelLedger.Metres(step.SpentDm)}; {step.Note}." : Walker.HasOrder ? $"; {step.Note}." : ".")
+                : $"Turn {Walker.Turn} began at {VoxelLedger.ZoomName(_zoom)} (tier {tier}: {VoxelLedger.Metres(Walker.BudgetDm)} a turn)" +
+                  (step.StepsWalked > 0 ? $"; walked {step.StepsWalked} step{(step.StepsWalked == 1 ? "" : "s")}, {VoxelLedger.Metres(step.SpentDm)}; {step.Note}." : Walker.HasOrder ? $"; {step.Note}." : ".");
+            if (step.StepsWalked > 0 || step.PartialDm > 0) StartWalk(step.Walked, step.Costs, VoxelPace.PictureTier(Walker.TurnTier, _zoom));
             _hoverPlanStamp = -1;
         }
 
@@ -1709,7 +1717,8 @@ namespace Magi.LedgeRPG
 
         private void RefreshHoverPlan(bool force = false)
         {
-            long stamp = Walker.TotalSpentDm * 1000003L + Walker.Turn * 7919L + (Walker.HasOrder ? 1 : 0) + _forecastTier * 31L + Walker.Steps * 131L;
+            long stamp = Walker.TotalSpentDm * 1000003L + Walker.Turn * 7919L + (Walker.HasOrder ? 1 : 0) + _forecastTier * 31L + Walker.Steps * 131L +
+                         (Walker.TravelMode ? Walker.TravelTurnSeconds * 8191L + Walker.BudgetDm * 524287L : 0L); // Lane 3: travel mode only
             if (!HoverTarget.HasValue || HoverTarget.Value == Walker.Position) { _hoverPlan = null; HoverStops = new List<VoxelTurnStop>(); _hoverPlanTarget = null; _restTarget = null; _restFrames = 0; _planJob = null; return; }
             if (_hoverPlanTarget == HoverTarget && _hoverPlanStamp == stamp) return;
             if (!force)
@@ -1763,6 +1772,7 @@ namespace Magi.LedgeRPG
         /// changes neither its picture nor the unit's place.
         private void StartWalk(List<VoxelCellId> walked, List<int> costsDm, int pictureTier)
         {
+            if (Walker != null && Walker.TravelMode) { StartTravelPicture(walked, costsDm, pictureTier); return; } // Lane 3: opt-in
             if (walked == null || walked.Count < 2) return;
             if (Animating) FinishWalkPicture();
             _walkCells.Clear();
@@ -1785,6 +1795,7 @@ namespace Magi.LedgeRPG
 
         private void FinishWalkPicture()
         {
+            if (_walkPoints.Count > 0) { FinishTravelPicture(); return; } // Lane 3: opt-in (empty with travel mode off)
             if (_walkCells.Count > 0) PlaceUnitAt(_walkCells[_walkCells.Count - 1], StepDirection(_walkCells.Count - 2));
             MarkerCell = _walkCells.Count > 0 ? _walkCells[_walkCells.Count - 1] : MarkerCell;
             if (_walkStepStart >= 0f && _walkCells.Count > 1)
@@ -1826,6 +1837,7 @@ namespace Magi.LedgeRPG
         private void TickWalk()
         {
             if (!Animating) return;
+            if (_walkPoints.Count > 0) { TickTravelPicture(); return; } // Lane 3: opt-in (empty with travel mode off)
             float now = Time.unscaledTime;
             while (_walkIndex < _walkCells.Count - 1 && _walkIndex < _walkDurations.Count && now - _walkStepStart >= _walkDurations[_walkIndex])
             {
@@ -1851,6 +1863,94 @@ namespace Magi.LedgeRPG
             point = point + up * (Math.Sin(Math.PI * t) * 0.15 * Math.Min((b - a).Length, 2.4));
             MarkerCell = t < 0.5f ? _walkCells[_walkIndex] : _walkCells[_walkIndex + 1];
             PlaceUnit(point, up, b - a);
+        }
+
+        // ---- Lane 3, travel mode's picture (opt-in: only when the walker is in travel mode, VoxelWalker.UseTravelSeconds). The walk is
+        //      drawn from where the unit is drawn now, through each cell it reached, to where it stopped - mid-step if the turn's time ran
+        //      out there (VoxelWalker.TryTravelPoint). Presentation only: every point is the walker's; the pace is any walk's (VoxelPace).
+        private readonly List<OVec> _walkPoints = new List<OVec>();
+
+        private void StartTravelPicture(List<VoxelCellId> walked, List<int> costsDm, int pictureTier)
+        {
+            if (walked == null || walked.Count == 0) return;
+            if (Animating) FinishWalkPicture();
+            var s = Walker.LastTravelStep;
+            _walkCells.Clear(); _walkPoints.Clear(); _walkDurations.Clear();
+            double pace = PlaybackFromTurnLength ? VoxelPace.MetresPerWallSecondOfTurn(Walker.CurrentTurnSeconds) : PaceMetresPerSecond(pictureTier), metres = 0; // Lane 3: opt-in
+            void Leg(OVec to, double m) { _walkPoints.Add(to); metres += m; _walkDurations.Add((float)Math.Max(1e-4, m / pace)); }
+            _walkPoints.Add(UnitPoint);
+            if (s == null || s.StartIntoDm == 0)
+            {
+                var p0 = P(walked[0]);
+                if ((p0 - UnitPoint).Length > 1e-6) Leg(p0, (p0 - UnitPoint).Length); // a new order from mid-step: back to the cell last reached
+            }
+            for (int i = 1; i < walked.Count; i++) Leg(P(walked[i]), costsDm != null && i - 1 < costsDm.Count ? costsDm[i - 1] / 10.0 : (P(walked[i]) - _walkPoints[_walkPoints.Count - 1]).Length);
+            if (s != null && s.PartialDm > 0 && Walker.TryTravelPoint(out double x, out double y, out double z)) Leg(new OVec(x, y, z), s.PartialDm / 10.0);
+            if (_walkPoints.Count < 2) { _walkPoints.Clear(); _walkDurations.Clear(); return; }
+            _walkIndex = 0;
+            _walkStepStart = Time.unscaledTime;
+            _walkStartedAt = Time.unscaledTime;
+            _walkStartFrame = Time.frameCount;
+            _walkMetres = metres;
+            _walkPictureTier = pictureTier;
+            _walkPace = pace;
+            _walkPlannedSeconds = 0;
+            foreach (float d in _walkDurations) _walkPlannedSeconds += d;
+        }
+
+        /// Lane 3: the pace the last travel picture played at (metres shown per wall-clock second) and the wall-clock time it was planned
+        /// to take (the sum of its legs, fixed when it started: a zoom or a retime during it changes neither).
+        public double LastWalkPace { get; private set; }
+        public double LastWalkPlannedSeconds { get; private set; }
+        private double _walkPace, _walkPlannedSeconds;
+
+        private void TickTravelPicture()
+        {
+            float now = Time.unscaledTime;
+            while (_walkIndex < _walkPoints.Count - 1 && _walkIndex < _walkDurations.Count && now - _walkStepStart >= _walkDurations[_walkIndex])
+            {
+                _walkStepStart += _walkDurations[_walkIndex];
+                _walkIndex++;
+            }
+            if (_walkIndex >= _walkPoints.Count - 1) { FinishWalkPicture(); return; }
+            float t = Mathf.Clamp01((now - _walkStepStart) / _walkDurations[_walkIndex]);
+            var a = _walkPoints[_walkIndex]; var b = _walkPoints[_walkIndex + 1];
+            var point = OVec.Lerp(a, b, t);
+            if (Planet.Procedural)
+            {
+                if (OnLiftedGround(DrawnLevel, point, out var ground)) { if ((ground - point).Length < 0.5 * (b - a).Length) point = ground; }
+                else
+                {
+                    Planet.LocalUp(point.X, point.Y, point.Z, out double ux0, out double uy0, out double uz0, out double h0);
+                    if (Math.Abs(h0) < 0.5 * (b - a).Length) point = point - new OVec(ux0, uy0, uz0) * h0;
+                }
+            }
+            var up = UpAt(point);
+            point = point + up * (Math.Sin(Math.PI * t) * 0.15 * Math.Min((b - a).Length, 2.4));
+            MarkerCell = Walker.Position;
+            PlaceUnit(point, up, b - a);
+        }
+
+        private void FinishTravelPicture()
+        {
+            var end = _walkPoints[_walkPoints.Count - 1];
+            PlaceUnit(end, UpAt(end), _walkPoints.Count > 1 ? end - _walkPoints[_walkPoints.Count - 2] : new OVec(0, 0, 1));
+            MarkerCell = Walker.Position;
+            if (_walkStepStart >= 0f && _walkPoints.Count > 1)
+            {
+                LastWalkSeconds = Time.unscaledTime - _walkStartedAt;
+                LastWalkFrames = Time.frameCount - _walkStartFrame;
+                LastWalkMetres = _walkMetres;
+                LastWalkPictureTier = _walkPictureTier;
+                LastWalkPace = _walkPace;
+                LastWalkPlannedSeconds = _walkPlannedSeconds;
+                LastWalkSteps = _walkPoints.Count - 1;
+                WalksShown++;
+            }
+            _walkStepStart = -1f;
+            _walkPoints.Clear();
+            _walkDurations.Clear();
+            _walkCells.Clear();
         }
 
         /// Round 31: a point placed on the top of the DISPLAYED terrain under it (the scaled body draws level-L cubes; a walk cell's
@@ -1930,13 +2030,15 @@ namespace Magi.LedgeRPG
                 var v1 = new List<Vector3>(); var n1 = new List<Vector3>(); var t1 = new List<int>();
                 var v2 = new List<Vector3>(); var n2 = new List<Vector3>(); var t2 = new List<int>();
                 var labels = new List<(OVec at, string text, Color color)>();
-                if (_hoverPlan != null && _hoverPlan.Ok && !Animating && HoverStops.Count > 0)
+                bool sameTrip = Walker.TravelMode && Walker.HasOrder && _hoverPlan != null && _hoverPlan.Ok && _hoverPlan.Path.Count > 0 &&
+                                _hoverPlan.Path[_hoverPlan.Path.Count - 1] == Walker.Destination; // Lane 3: travel mode only
+                if (_hoverPlan != null && _hoverPlan.Ok && !Animating && HoverStops.Count > 0 && !sameTrip)
                 {
                     int split = HoverStops[0].PathIndex;
                     if (HoverStops.Count == 1) split = _hoverPlan.Path.Count - 1;
                     AddPath(v1, n1, t1, _hoverPlan.Path, 0, split, w);
                     AddPath(v2, n2, t2, _hoverPlan.Path, split, _hoverPlan.Path.Count - 1, w);
-                    foreach (var s in HoverStops) labels.Add((P(s.Cell), s.Turn.ToString(CultureInfo.InvariantCulture), s.Turn == 1 ? new Color(0.15f, 0.15f, 0.15f, 0.9f) : new Color(0.55f, 0.05f, 0.05f, 0.92f)));
+                    foreach (var s in HoverStops) labels.Add((StopPoint(s, _hoverPlan.Path), s.Turn.ToString(CultureInfo.InvariantCulture), s.Turn == 1 ? new Color(0.15f, 0.15f, 0.15f, 0.9f) : new Color(0.55f, 0.05f, 0.05f, 0.92f)));
                 }
                 SetMesh(_routeNow, v1, n1, t1);
                 SetMesh(_routeLater, v2, n2, t2);
@@ -1948,7 +2050,7 @@ namespace Magi.LedgeRPG
                     path.AddRange(Walker.Order);
                     AddPath(v3, n3, t3, path, 0, path.Count - 1, w * 0.8f);
                     OrderStops = Walker.OrderForecast(VoxelLedger.TurnBudgetDm(_forecastTier), out _);
-                    foreach (var s in OrderStops) labels.Add((P(s.Cell), s.Turn.ToString(CultureInfo.InvariantCulture), new Color(0.0f, 0.40f, 0.44f, 0.92f)));
+                    foreach (var s in OrderStops) labels.Add((StopPoint(s, path), s.Turn.ToString(CultureInfo.InvariantCulture), new Color(0.0f, 0.40f, 0.44f, 0.92f)));
                 }
                 SetMesh(_orderLine, v3, n3, t3);
                 OrderLineVertices = v3.Count;
@@ -2475,6 +2577,14 @@ namespace Magi.LedgeRPG
             for (int i = 0; i < 12; i++) AddBar(v, n, t, C(edges[i, 0]), C(edges[i, 1]), thick);
         }
 
+        /// Where a turn stop's label goes: where that turn really ends (VoxelTurnStop.Point: its cell, or partway along its next step in
+        /// travel mode).
+        private static OVec StopPoint(VoxelTurnStop s, IReadOnlyList<VoxelCellId> path)
+        {
+            s.Point(path, out double x, out double y, out double z);
+            return new OVec(x, y, z);
+        }
+
         private void AddPath(List<Vector3> v, List<Vector3> n, List<int> t, IReadOnlyList<VoxelCellId> path, int from, int to, float width)
         {
             double lift = Planet.Procedural ? 0.15 * VoxelPlanet.CubeEdge(DrawnLevel) + 0.1 : 0.15 * VoxelPlanet.CubeEdge(Math.Min(DrawnLevel, 4)) + 0.1;
@@ -2498,7 +2608,11 @@ namespace Magi.LedgeRPG
                 if (!l.Wanted) { if (l.Go.activeSelf) l.Go.SetActive(false); continue; }
                 var at = DisplayPoint(wanted[i].at);
                 l.World = at + UpAt(at) * (0.9 * UnitScale);
-                l.Text.text = wanted[i].text;
+                if (l.Text.text != wanted[i].text)
+                {
+                    l.Text.text = wanted[i].text;
+                    ((RectTransform)l.Go.transform).sizeDelta = new Vector2(Mathf.Max(24f, 6f + 9f * wanted[i].text.Length), 22f); // 24 px for 1-2 digits, as before
+                }
                 l.Back.color = wanted[i].color;
             }
         }
@@ -2547,6 +2661,7 @@ namespace Magi.LedgeRPG
             text.fontStyle = FontStyle.Bold;
             text.color = Color.white;
             text.alignment = TextAnchor.MiddleCenter;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow; // a number is never wrapped: "500" was cut to "50" in a 24 px box
             text.raycastTarget = false;
             go.SetActive(false);
             return new TurnLabel { Go = go, Text = text, Back = back };
@@ -2756,6 +2871,9 @@ namespace Magi.LedgeRPG
             {
                 if (Walker == null) return "";
                 var w = Walker;
+                if (w.TravelMode) // Lane 3, opt-in: the turn is its own length, whatever the zoom
+                    return $"Time  {(Mode == MoveMode.Live ? "LIVE  " : "")}turn {w.Turn}: {CompactDuration(w.CurrentTurnSeconds)} (travel: {(TravelTimeFollowsView ? $"next turns {CompactDuration(w.TravelTurnSeconds)}, set by the view" : $"every turn {CompactDuration(w.TravelTurnSeconds)}, any zoom")})" +
+                           $"  ·  walks shown x{(PlaybackFromTurnLength ? (Animating ? _walkPace : VoxelPace.MetresPerWallSecondOfTurn(w.CurrentTurnSeconds)) : VoxelPace.MetresPerWallSecond(Animating ? _walkPictureTier : VoxelPace.PictureTier(w.TurnTier, _zoom))).ToString("#,0", CultureInfo.InvariantCulture)}  ·  elapsed {CompactDuration(w.SimulatedSeconds)}";
                 int n = w.TurnTier;
                 string Tier(int t) => $"n {t}, {CompactDuration(VoxelLedger.TurnSeconds(t))}";
                 int? here = _zoom <= OrderCap ? VoxelLedger.TierAt(_zoom) : (int?)null;
@@ -2874,7 +2992,10 @@ namespace Magi.LedgeRPG
                     : "CUBE PLANET (opt-in): real 1 m cubes on one fixed grid, merged 8 to 1 at every zoom step. ") + Planet.BodyLabel + "." +
                 (Planet.Procedural ? $" Octree box: 2^{Planet.Top + 1} m on a side (cube levels 0 to {Planet.Top}); nothing of it is stored." : ""),
                 ZoomLine(),
-                $"Turn {w.Turn} (tier {w.TurnTier}, set when the turn began): moved {VoxelLedger.Metres(w.SpentDm)} of {VoxelLedger.Metres(w.BudgetDm)}, " +
+                w.TravelMode // Lane 3, opt-in
+                ? $"Turn {w.Turn} (travel: {CompactDuration(w.CurrentTurnSeconds)}, {(TravelTimeFollowsView ? $"next turns {CompactDuration(w.TravelTurnSeconds)}, set by the view's scale" : $"every turn {CompactDuration(w.TravelTurnSeconds)} whatever the zoom")}): moved {VoxelLedger.Metres(w.SpentDm)} of " +
+                  $"{VoxelLedger.Metres(w.BudgetDm)}, {VoxelLedger.Metres(w.RemainingDm)} left" + (w.IntoStepDm > 0 ? $"; stopped {VoxelLedger.Metres(w.IntoStepDm)} into its next step." : ".")
+                : $"Turn {w.Turn} (tier {w.TurnTier}, set when the turn began): moved {VoxelLedger.Metres(w.SpentDm)} of {VoxelLedger.Metres(w.BudgetDm)}, " +
                 $"{VoxelLedger.Metres(w.RemainingDm)} left. " +
                 (_zoom <= OrderCap
                     ? $"If you end the turn at this zoom, the next one gives {VoxelLedger.Metres(VoxelLedger.TurnBudgetDm(VoxelLedger.TierAt(_zoom)))}."
@@ -2896,7 +3017,9 @@ namespace Magi.LedgeRPG
                 lines.Add(Settling ? SettlingMessage
                         : OrdersAllowed ? $"Orders, Enter, Esc and live walking work at this zoom (up to camera level {ScaledMaxOrderLevel}); a route here " +
                                           (rl == 0 ? $"walks 1 m cells (up to {VoxelRoute.FineReachMetres:0} m away; further, from x16, it steps between 32 m hexes)." : $"steps between level-{rl} cells ({VoxelLedger.Metres((long)(VoxelPlanet.CubeEdge(rl) * 20))} hexes), each step paid in the real metres walked.") +
-                                          $" Walk picture: a whole turn of its tier in about {TurnPlaySeconds:0.#} s, at the smaller of the turn's tier and this view's (here n {VoxelPace.PictureTier(w.TurnTier, _zoom)})."
+                                          (PlaybackFromTurnLength
+                                              ? $" Walk picture: a whole turn in about {TurnPlaySeconds:0.#} s whatever its length or this view (here x{VoxelPace.MetresPerWallSecondOfTurn(w.CurrentTurnSeconds).ToString("#,0", CultureInfo.InvariantCulture)})."
+                                              : $" Walk picture: a whole turn of its tier in about {TurnPlaySeconds:0.#} s, at the smaller of the turn's tier and this view's (here n {VoxelPace.PictureTier(w.TurnTier, _zoom)}).")
                         : $"Above camera level {ScaledMaxOrderLevel}: point and select only. Orders, Enter, Esc and live walking work at {ScaledMaxOrderLevel} and closer.");
             }
             else if (!OrdersAllowed) lines.Add("Above x64: point and select only. Orders, Enter, Esc and live walking work at x64 and closer (they are not built above x64 yet).");
@@ -2922,7 +3045,7 @@ namespace Magi.LedgeRPG
             else lines.Add("Pointer: nothing under it (sky, or past the drawn ground): nothing selected, and a click does nothing.");
             if (PinnedHex.HasValue)
                 lines.Add($"Selected above {CapName}: {PinnedHex.Value} - " + (PinnedHexDrawn ? "outlined now." : $"kept, and drawn only at {ZoomsDrawing(PinnedHex.Value.Level)}."));
-            if (w.HasOrder) lines.Add($"Order: {w.Order.Count} steps still to walk (teal), to {w.Destination}; {OrderStops.Count} turn stop(s).");
+            if (w.HasOrder) lines.Add($"Order: {w.Order.Count} steps still to walk (teal), to {w.Destination}; {(w.TravelMode && OrderStops.Count > 0 ? OrderStops[OrderStops.Count - 1].Turn : OrderStops.Count)} turn stop(s)."); // Lane 3: travel mode, the last stop's turn
             if (_cut != BrickWalkPicking.NoCut) lines.Add($"Cutaway on the board from height {_cut - Planet.BoardBase} (V: off).");
             if (LastMessage.Length > 0) lines.Add("Last: " + LastMessage);
             string text = string.Join("\n", lines);

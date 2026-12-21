@@ -5,12 +5,12 @@ using UnityEngine.UI;
 namespace Magi.LedgeRPG
 {
     /// LANE 3 (narrow 4X loop), slice 2: draws the loop's panel, and only draws it. Every word is VoxelLoopPanel's, tested in .NET.
-    /// THIS FILE HAS NEVER RUN. It compiles against Unity's assemblies; no frame of it has been drawn, so its place on the screen is
-    /// worked out from the demo's own panels and has not been seen.
+    /// Its place on the screen is worked out from the demo's own panels: bottom left, above the hint panel.
     ///
-    /// INERT BY DEFAULT. Nothing calls Create yet: the cube planet's demo has no line for it. Called without VoxelLoopPanel.FlagArg in the
-    /// launch, Create makes nothing and returns null. This file installs nothing by itself, reads no key and no pointer, and takes no
-    /// clicks. The component added by hand, without Create, draws nothing either.
+    /// INERT BY DEFAULT. Nothing in the game calls Create yet: the cube planet's demo has no line for it. VoxelLoopSelfTest calls it, when
+    /// the launch also names a scaling, to photograph it offscreen. Called without VoxelLoopPanel.FlagArg in the launch, Create makes
+    /// nothing and returns null. This file installs nothing by itself, reads no key and no pointer, and takes no clicks. The component
+    /// added by hand, without Create, draws nothing either.
     public sealed class VoxelLoopHud : MonoBehaviour
     {
         // bottom left, 8 px above the demo's hint panel (three lines: 8 to 72 px up), growing upwards
@@ -26,6 +26,8 @@ namespace Magi.LedgeRPG
         public VoxelLoop Loop { get; private set; }
         public Canvas PanelCanvas => _canvas;
         public string PanelText => _text != null ? _text.text : "";
+        /// The panel's box in the canvas's units, from its bottom left corner: pixels, at the canvas's default scale of 1.
+        public Rect PanelRect => _back != null ? new Rect(_back.anchoredPosition, _back.sizeDelta) : default;
 
         /// The panel with a loop of its own on this planet, or null when the launch did not ask for it. The unit is only read.
         public static VoxelLoopHud Create(Transform parent, VoxelPlanet planet, VoxelWalker unit)

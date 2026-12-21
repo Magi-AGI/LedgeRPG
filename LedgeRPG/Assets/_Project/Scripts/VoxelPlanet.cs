@@ -2508,9 +2508,26 @@ namespace Magi.LedgeRPG
         public readonly int Turn, PathIndex;
         public readonly VoxelCellId Cell;
         public readonly long SpentDm, LeftDm, BudgetDm;
+        /// Lane 3, travel mode only: how far along the step from Cell (the path's cell PathIndex) to the next the turn ends, 0 to 1. Every
+        /// stop of the default rules ends on its cell: 0.
+        public readonly double Along;
         public VoxelTurnStop(int turn, int index, VoxelCellId cell, long spent, long left, long budget)
         {
-            Turn = turn; PathIndex = index; Cell = cell; SpentDm = spent; LeftDm = left; BudgetDm = budget;
+            Turn = turn; PathIndex = index; Cell = cell; SpentDm = spent; LeftDm = left; BudgetDm = budget; Along = 0;
+        }
+        public VoxelTurnStop(int turn, int index, VoxelCellId cell, long spent, long left, long budget, double along) : this(turn, index, cell, spent, left, budget)
+        {
+            Along = along;
+        }
+
+        /// The world point the turn ends at, on the path the forecast was made on: Cell's floor centre, or Along of the way from it to the
+        /// next cell (VoxelWalker.TryTravelPoint's own arithmetic, so a label drawn here is where the unit really stops).
+        public void Point(IReadOnlyList<VoxelCellId> path, out double x, out double y, out double z)
+        {
+            VoxelPlanet.FloorPoint(Cell, out x, out y, out z);
+            if (Along <= 0 || path == null || PathIndex + 1 >= path.Count) return;
+            VoxelPlanet.FloorPoint(path[PathIndex + 1], out double bx, out double by, out double bz);
+            x += (bx - x) * Along; y += (by - y) * Along; z += (bz - z) * Along;
         }
     }
 
@@ -2553,6 +2570,10 @@ namespace Magi.LedgeRPG
         public bool Accepted { get; set; }
         public string Note { get; set; } = "";
         public int StepsWalked => Math.Max(0, Walked.Count - 1);
+        /// Lane 3, travel mode only: decimetres walked this turn into a step that is not finished yet (always 0 with travel mode off).
+        public long PartialDm { get; set; }
+        /// Lane 3, travel mode only: how far into its next step the unit already was when this walk began (0: it began on a cell).
+        public long StartIntoDm { get; set; }
     }
 
     /// The unit's movement (round 24's BrickWalker semantics in metres): an order commits the whole route and walks this turn's
@@ -2588,6 +2609,195 @@ namespace Magi.LedgeRPG
         public IReadOnlyList<VoxelCellId> Order => _order;
         public bool HasOrder => _order.Count > 0;
 
+        // ---- Lane 3: distance-invariant travel. OPT-IN: off unless UseTravelSeconds is called (VoxelTravelSwitch does, for the launch
+        //      switch --lane3-travel SECONDS). With it off nothing below runs and every other member behaves exactly as before. The owner
+        //      (2026-12-18): a route's distance is fixed and only the time it takes changes. In travel mode every turn lasts
+        //      TravelTurnSeconds simulated seconds whatever the zoom; the unit covers TravelDmPerSecond x that of its order, stopping
+        //      mid-step where the time runs out (IntoStepDm into the next step; Position stays the last cell reached) and exactly at the
+        //      end; the clock adds each turn's own seconds. The pure rule this follows, and is tested against, is VoxelTravel.cs.
+        public const long TravelDmPerSecond = 10; // 1 m/s, as the ledger's turns
+        private long _turnSeconds;                // travel mode: the length of the turn in progress
+        public bool TravelMode { get; private set; }
+        /// Travel mode: the length of every turn that BEGINS from now on (the turn in progress keeps its own).
+        public long TravelTurnSeconds { get; private set; }
+        /// The length of the turn in progress: travel mode's own, or the ledger's for the turn's tier.
+        public long CurrentTurnSeconds => TravelMode ? _turnSeconds : VoxelLedger.TurnSeconds(TurnTier);
+        /// Travel mode: decimetres already walked along the next step of the order (0: standing on Position).
+        public long IntoStepDm { get; private set; }
+        /// Travel mode: the last walk made (by Issue or a turn's end), for the picture of it; null with travel mode off.
+        public VoxelStep LastTravelStep { get; private set; }
+
+        /// Switches travel mode on, or changes its turn length. The first call also makes the turn in progress that long (its budget
+        /// becomes speed x seconds; what was spent stays spent); later calls change only the turns that begin afterwards.
+        public void UseTravelSeconds(long seconds)
+        {
+            if (seconds < 1) throw new ArgumentOutOfRangeException(nameof(seconds));
+            long budget = checked(TravelDmPerSecond * seconds);
+            if (!TravelMode)
+            {
+                TravelMode = true;
+                _turnSeconds = seconds;
+                TurnTier = TravelTier(seconds);
+                BudgetDm = budget;
+            }
+            TravelTurnSeconds = seconds;
+        }
+
+        /// The ledger tier a travel turn's PICTURE is paced at (presentation only, VoxelPace): the largest tier whose 6 x 10^n s fits in it.
+        public static int TravelTier(long seconds)
+        {
+            int n = 0;
+            while (n < VoxelLedger.MaxTier && VoxelLedger.TurnSeconds(n + 1) <= seconds) n++;
+            return n;
+        }
+
+        /// Travel mode's end of turn: the turn in progress ends (the clock adds its own seconds), the next lasts TravelTurnSeconds, and
+        /// the order walks on. No zoom, tier or view is an input. If the turn in progress still has time an order under way has not
+        /// walked (only after RetimeTurnInProgress lengthened it: otherwise an order under way has always walked all of its turn), that
+        /// time is walked first, so the unit ends the turn where the forecast put it; the two walks come back as one.
+        public VoxelStep AdvanceTurnSeconds()
+        {
+            if (!TravelMode) throw new InvalidOperationException("travel mode is off: UseTravelSeconds first");
+            VoxelStep rest = _order.Count > 0 && RemainingDm > 0 ? ContinueTravel() : null;
+            SimulatedSeconds = checked(SimulatedSeconds + _turnSeconds);
+            Turn++;
+            _turnSeconds = TravelTurnSeconds;
+            TurnTier = TravelTier(_turnSeconds);
+            BudgetDm = checked(TravelDmPerSecond * _turnSeconds);
+            SpentDm = 0;
+            var step = ContinueOrder();
+            return rest == null ? step : Joined(rest, step);
+        }
+
+        /// Travel mode, the scale bars (VoxelScaleBar, --lane3-scales): the turn IN PROGRESS lasts `seconds` as well - the TIME in force -
+        /// so its movement follows TIME both ways, as the next turns' does (the owner, 2026-12-20: "it needs to go back down as we're going
+        /// back down, zooming back in, so that we keep the turn length consistent throughout"). Never shorter than the time the unit has
+        /// already walked in it at TravelDmPerSecond, so the metres walked and the seconds the clock adds stay one rate; what was spent
+        /// stays spent. It walks nothing: time a turn gains while an order is under way is walked when the turn ends (AdvanceTurnSeconds).
+        /// Nothing else calls it: with the switch --lane3-travel alone a turn keeps the length it began with, as before.
+        public void RetimeTurnInProgress(long seconds)
+        {
+            if (!TravelMode) throw new InvalidOperationException("travel mode is off: UseTravelSeconds first");
+            if (seconds < 1) throw new ArgumentOutOfRangeException(nameof(seconds));
+            long walked = (SpentDm + TravelDmPerSecond - 1) / TravelDmPerSecond;
+            long length = Math.Max(seconds, walked);
+            if (length == _turnSeconds) return;
+            _turnSeconds = length;
+            TurnTier = TravelTier(length);
+            BudgetDm = checked(TravelDmPerSecond * length);
+        }
+
+        /// Two walks one after the other, as one: the end of a lengthened turn, then the next turn's (the cells and costs of both, the
+        /// first's start into its step, the second's end into its step).
+        private VoxelStep Joined(VoxelStep a, VoxelStep b)
+        {
+            var j = new VoxelStep
+            {
+                Accepted = true, StartIntoDm = a.StartIntoDm, PartialDm = b.PartialDm, SpentDm = a.SpentDm + b.SpentDm, Arrived = a.Arrived || b.Arrived,
+                Note = b.Note.Length > 0 && b.Note != "no order" ? b.Note : a.Note,
+            };
+            j.Walked.AddRange(a.Walked);
+            for (int i = 1; i < b.Walked.Count; i++) j.Walked.Add(b.Walked[i]);
+            j.Costs.AddRange(a.Costs);
+            j.Costs.AddRange(b.Costs);
+            // the step the first walk ended inside, and the second went on along, is ONE leg of the picture: the first walk's part of it
+            // counts in that leg, so the costs and the end's part add up to the decimetres walked and one rate holds along the whole walk
+            if (a.PartialDm > 0)
+            {
+                if (b.Walked.Count > 1) j.Costs[a.Costs.Count] = checked(j.Costs[a.Costs.Count] + (int)a.PartialDm);
+                else j.PartialDm = a.PartialDm + b.PartialDm;
+            }
+            LastTravelStep = j;
+            return j;
+        }
+
+        /// Travel mode, mid-step: the world point reached, IntoStepDm along the straight line from Position's floor centre to the next
+        /// cell's (at the step's own fraction). False when the unit stands on a cell.
+        public bool TryTravelPoint(out double x, out double y, out double z)
+        {
+            x = y = z = 0;
+            if (!TravelMode || IntoStepDm <= 0 || _order.Count == 0) return false;
+            VoxelPlanet.FloorPoint(Position, out double ax, out double ay, out double az);
+            VoxelPlanet.FloorPoint(_order[0], out double bx, out double by, out double bz);
+            double t = IntoStepDm / (double)_orderCosts[0];
+            x = ax + (bx - ax) * t; y = ay + (by - ay) * t; z = az + (bz - az) * t;
+            return true;
+        }
+
+        /// Travel mode's walk: whole steps while what is left of each fits the turn, then the rest of the turn into the next step.
+        private VoxelStep ContinueTravel()
+        {
+            var step = new VoxelStep { Accepted = true, StartIntoDm = IntoStepDm };
+            LastTravelStep = step;
+            step.Walked.Add(Position);
+            if (_order.Count == 0) { step.Note = "no order"; return step; }
+            while (_order.Count > 0)
+            {
+                int cost = _orderCosts[0];
+                if (cost < 0) { step.Note = "the route is broken"; _order.Clear(); _orderCosts.Clear(); IntoStepDm = 0; break; }
+                long need = cost - IntoStepDm;
+                if (need > RemainingDm)
+                {
+                    long part = RemainingDm;
+                    if (part > 0) { IntoStepDm += part; SpentDm += part; TotalSpentDm += part; step.SpentDm += part; step.PartialDm = part; }
+                    step.Note = $"stopped for the turn {VoxelLedger.Metres(IntoStepDm)} into a {VoxelLedger.Metres(cost)} step";
+                    break;
+                }
+                Position = _order[0];
+                _order.RemoveAt(0);
+                _orderCosts.RemoveAt(0);
+                IntoStepDm = 0;
+                SpentDm += need; TotalSpentDm += need; Steps++;
+                step.SpentDm += need;
+                step.Walked.Add(Position);
+                step.Costs.Add((int)need);
+            }
+            if (_order.Count == 0 && step.StepsWalked > 0) { step.Arrived = true; OrdersArrived++; step.Note = "arrived"; }
+            return step;
+        }
+
+        /// Travel mode: the most turn stops a forecast lists. Past it the turns are counted, not listed, and the last stop (the arrival)
+        /// keeps its true turn number. The demo rebuilds the order's forecast and its labels every frame, and short turns on a long route
+        /// could otherwise ask for hundreds of thousands of them.
+        public const int MaxTravelStops = 1000;
+
+        /// Travel mode's forecast: a turn ends where its time runs out, mid-step or not; each stop names the last cell reached by then.
+        private static List<VoxelTurnStop> TravelSplit(IReadOnlyList<VoxelCellId> path, IReadOnlyList<int> costs, long firstIntoDm, long remainingDm, long allowanceDm, out string none)
+        {
+            none = null;
+            var stops = new List<VoxelTurnStop>();
+            if (path == null || path.Count < 2) { none = "already there"; return stops; }
+            if (allowanceDm < 1) { none = "a turn moves nothing"; return stops; }
+            int turn = 1;
+            long budget = remainingDm, left = remainingDm, spent = 0;
+            for (int i = 0; i < costs.Count; i++)
+            {
+                long need = costs[i] - (i == 0 ? firstIntoDm : 0);
+                while (need > left)
+                {
+                    if (stops.Count >= MaxTravelStops - 1)
+                    {
+                        // past the cap: the turns that end inside this step are counted, not listed (the same arithmetic, all at once)
+                        long ends = 1 + (need - left - 1) / allowanceDm;
+                        need -= left + (ends - 1) * allowanceDm;
+                        turn = (int)Math.Min(int.MaxValue, turn + ends);
+                        budget = left = allowanceDm;
+                        spent = 0;
+                        break;
+                    }
+                    need -= left; spent += left;
+                    stops.Add(new VoxelTurnStop(turn, i, path[i], spent, 0, budget, (costs[i] - need) / (double)costs[i])); // ends this far into step i
+                    turn++;
+                    budget = left = allowanceDm;
+                    spent = 0;
+                }
+                left -= need;
+                spent += need;
+            }
+            stops.Add(new VoxelTurnStop(turn, path.Count - 1, path[path.Count - 1], spent, left, budget));
+            return stops;
+        }
+
         public VoxelWalker(VoxelPlanet planet, VoxelCellId start, int tier = 0)
         {
             _p = planet ?? throw new ArgumentNullException(nameof(planet));
@@ -2600,7 +2810,8 @@ namespace Magi.LedgeRPG
         /// Everything the view must never change, in one string (the zoom-invariance and orbit checks compare it).
         public string StateKey() =>
             $"pos {Position} turn {Turn} tier {TurnTier} budget {BudgetDm} spent {SpentDm} total {TotalSpentDm} steps {Steps} clock {SimulatedSeconds} s order {_order.Count}" +
-            (_order.Count > 0 ? $" to {_order[_order.Count - 1]}" : "");
+            (_order.Count > 0 ? $" to {_order[_order.Count - 1]}" : "") +
+            (TravelMode ? $" travel turn {_turnSeconds} s next {TravelTurnSeconds} s into {IntoStepDm}" : "");
 
         /// Round 31: a level-0 destination is walked over 1 m cells (round 24's walk); a coarse one (level >= 1) is routed over its
         /// level's cells and stood on at real walk cells (VoxelRoute.FindCoarse).
@@ -2614,6 +2825,7 @@ namespace Magi.LedgeRPG
             if (plan == null || !plan.Ok) return new VoxelStep { Accepted = false, Note = plan?.Refusal ?? "no plan", Walked = { Position } };
             if (plan.Path.Count == 0 || plan.Path[0] != Position) return new VoxelStep { Accepted = false, Note = "the plan does not start where the unit stands", Walked = { Position } };
             _order.Clear(); _orderCosts.Clear();
+            IntoStepDm = 0; // travel mode: a new order starts from the cell the unit last reached (always 0 with travel mode off)
             for (int i = 1; i < plan.Path.Count; i++) { _order.Add(plan.Path[i]); _orderCosts.Add(plan.StepCosts[i - 1]); }
             OrderLevel = plan.RouteLevel;
             OrdersIssued++;
@@ -2622,6 +2834,7 @@ namespace Magi.LedgeRPG
 
         public VoxelStep ContinueOrder()
         {
+            if (TravelMode) return ContinueTravel(); // Lane 3: opt-in; never taken with travel mode off
             var step = new VoxelStep { Accepted = true };
             step.Walked.Add(Position);
             if (_order.Count == 0) { step.Note = "no order"; return step; }
@@ -2655,6 +2868,7 @@ namespace Magi.LedgeRPG
 
         public VoxelStep AdvanceTurn(int tier)
         {
+            if (TravelMode) return AdvanceTurnSeconds(); // Lane 3: opt-in; in travel mode the tier (a zoom's) is not an input
             SimulatedSeconds = checked(SimulatedSeconds + VoxelLedger.TurnSeconds(TurnTier)); // round 34 B: the turn that ends, whole
             Turn++;
             TurnTier = tier;
@@ -2668,19 +2882,22 @@ namespace Magi.LedgeRPG
             if (_order.Count == 0) return false;
             _order.Clear();
             _orderCosts.Clear();
+            IntoStepDm = 0; // travel mode: the unit stands on the cell it last reached (always 0 with travel mode off)
             OrdersCancelled++;
             return true;
         }
 
         /// The forecast of a route from where the unit stands: turn 1 from the movement left, later turns at `allowanceDm` each.
         public List<VoxelTurnStop> Forecast(VoxelPlan plan, long allowanceDm, out string none) =>
-            VoxelForecast.Split(plan.Path, plan.StepCosts, RemainingDm, allowanceDm, out none);
+            TravelMode ? TravelSplit(plan.Path, plan.StepCosts, 0, RemainingDm, checked(TravelDmPerSecond * TravelTurnSeconds), out none) // Lane 3: opt-in
+                       : VoxelForecast.Split(plan.Path, plan.StepCosts, RemainingDm, allowanceDm, out none);
 
         /// The forecast of the committed order (what is left of it).
         public List<VoxelTurnStop> OrderForecast(long allowanceDm, out string none)
         {
             var path = new List<VoxelCellId> { Position };
             path.AddRange(_order);
+            if (TravelMode) return TravelSplit(path, _orderCosts, IntoStepDm, RemainingDm, checked(TravelDmPerSecond * TravelTurnSeconds), out none); // Lane 3: opt-in
             return VoxelForecast.Split(path, _orderCosts, RemainingDm, allowanceDm, out none);
         }
     }
@@ -2717,6 +2934,13 @@ namespace Magi.LedgeRPG
         /// Metres of walk SHOWN per wall-clock second at a picture tier: a whole turn of that tier (6 x 10^n m at 1 m/s) in
         /// TurnPlaySeconds. With the walk's game speed 1 m/s this is also simulated seconds shown per wall-clock second.
         public static double MetresPerWallSecond(int pictureTier) => VoxelLedger.TurnSeconds(pictureTier) / TurnPlaySeconds;
+
+        /// Lane 3, the scale bars (approved by the owner 2026-12-20: "playback speed could follow each turn's own length, instead of
+        /// stepping by tens, so every turn shows in about 1 second whatever its length"): metres of walk SHOWN per wall-clock second for
+        /// a walk of a turn `turnSeconds` long - that turn's reach at the walker's TravelDmPerSecond, over TurnPlaySeconds. Continuous in
+        /// the turn's length (a 1 h turn and a 2 h turn both play in TurnPlaySeconds) and blind to the camera (a long turn watched from
+        /// close up plays as fast as from far out). Presentation only, like the rest of VoxelPace: nothing the walker does reads it.
+        public static double MetresPerWallSecondOfTurn(long turnSeconds) => Math.Max(1, turnSeconds) * (VoxelWalker.TravelDmPerSecond / 10.0) / TurnPlaySeconds;
     }
 
     /// Round 34 B (the packet: "No double integration of time on Enter or L"): at most ONE turn ends in a frame. The player's end of
